@@ -1,0 +1,1781 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>年賀状 宛名管理・はがき印刷</title>
+    <!-- Favicon -->
+    <link rel="icon" type="image/x-icon" href="/favicon.ico">
+    <!-- Tailwind CSS (Local) -->
+    <script src="/static/vendor/tailwindcss.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        washi: '#fdfcf7',
+                        kurogane: '#1a1d24',
+                        urushi: '#800000',
+                        miyabi: '#cca43b',
+                    },
+                    fontFamily: {
+                        sans: ['Yu Gothic UI', 'Meiryo', 'sans-serif'],
+                        mincho: ['Yu Mincho', 'MS PMincho', 'serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Tabulator CSS (Local) -->
+    <link href="/static/vendor/tabulator_midnight.min.css" rel="stylesheet">
+    <!-- Custom CSS -->
+    <link rel="stylesheet" href="/static/style.css">
+    <!-- Lucide Icons (Local) -->
+    <script src="/static/vendor/lucide.min.js"></script>
+</head>
+
+<body
+    class="bg-kurogane text-gray-100 font-sans h-screen overflow-hidden flex flex-col antialiased selection:bg-miyabi/30 selection:text-white">
+    <!-- Splash Screen Overlay -->
+    <div id="splash-overlay"
+        class="splash-overlay fixed inset-0 z-[99999] flex flex-col items-center justify-center bg-black/80 backdrop-blur-md transition-all duration-500 select-none cursor-pointer"
+        title="クリックでスキップ">
+        <div
+            class="splash-card relative w-[90vw] max-w-[480px] aspect-video rounded-2xl overflow-hidden shadow-2xl shadow-black/90 border border-miyabi/30 bg-black/40 transition-transform duration-500">
+            <video id="splash-video" src="/assets/splash.mp4" autoplay muted playsinline preload="auto"
+                class="w-full h-full object-cover pointer-events-none"></video>
+        </div>
+        <div class="mt-4 flex items-center gap-1.5 text-xs text-gray-400/80 font-sans tracking-wider">
+            <span>クリックまたは [Esc] でスキップ</span>
+        </div>
+    </div>
+    <!-- Header -->
+    <header
+        class="border-b border-gray-800 bg-kurogane/80 backdrop-blur-md sticky top-0 z-40 px-6 py-4 flex items-center justify-between shadow-lg">
+        <div class="flex items-center gap-3">
+            <div class="p-2 bg-gradient-to-tr from-urushi to-red-600 rounded-lg shadow-inner shadow-black/40">
+                <span class="w-6 h-6 flex items-center justify-center text-xl font-bold font-mincho text-washi">雅</span>
+            </div>
+            <div class="flex items-center gap-2.5">
+                <div class="flex flex-col justify-center">
+                    <h1 class="flex items-center gap-2">
+                        <span class="text-sm font-sans font-normal text-gray-400">年賀状宛名管理 & はがき印刷</span>
+                        <button id="btn-help"
+                            class="text-gray-400 hover:text-miyabi transition-colors cursor-pointer focus:outline-none flex items-center justify-center p-0.5 rounded hover:bg-white/5"
+                            title="操作マニュアル">
+                            <i data-lucide="help-circle" class="w-4 h-4"></i>
+                        </button>
+                    </h1>
+                    <div class="flex items-center gap-1.5 mt-0.5">
+                        <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5 text-green-400 shrink-0"></i>
+                        <span id="current-file-label" class="text-xs text-gray-400 truncate max-w-[300px]"
+                            title="">(未選択)</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-3">
+            <!-- Front-side Header Controls -->
+            <div id="front-header-controls" class="flex items-center gap-3">
+                <!-- Open File Button -->
+                <button id="btn-open-file"
+                    class="flex items-center gap-2 px-3 py-2 bg-gray-800 hover:bg-gray-700 text-white rounded-lg transition-all duration-300 font-medium text-sm border border-gray-700 active:scale-95 shadow-md"
+                    title="Excelファイルを開く">
+                    <i data-lucide="folder-open" class="w-4 h-4 text-yellow-400"></i> ファイルを開く
+                </button>
+
+                <!-- Year Selector -->
+                <div class="flex items-center gap-2 bg-gray-900 border border-gray-800 px-3 py-1.5 rounded-lg h-[38px]">
+                    <label for="year-select" class="text-xs text-gray-400 font-medium">印刷対象年度:</label>
+                    <select id="year-select"
+                        class="bg-transparent text-miyabi font-bold text-sm focus:outline-none cursor-pointer">
+                        <!-- Years will be populated by JS -->
+                    </select>
+                </div>
+
+                <!-- Action Buttons -->
+                <button id="btn-save"
+                    class="flex items-center gap-2 px-4 py-2 bg-gray-800 hover:bg-gray-700 text-white rounded-lg transition-all duration-300 font-medium text-sm border border-gray-700 active:scale-95 shadow-md">
+                    <i data-lucide="save" class="w-4 h-4"></i> Excel保存
+                </button>
+                <button id="btn-print"
+                    class="flex items-center gap-2 px-5 py-2 bg-gradient-to-r from-miyabi to-amber-500 hover:from-amber-500 hover:to-miyabi text-gray-950 font-bold rounded-lg transition-all duration-300 text-sm active:scale-95 shadow-lg shadow-miyabi/20">
+                    <i data-lucide="printer" class="w-4 h-4"></i> はがき印刷
+                </button>
+            </div>
+
+            <!-- Back-side Header Controls (Visible only in Backside mode) -->
+            <div id="back-header-controls" class="hidden flex items-center gap-3">
+                <div class="flex items-center gap-2 bg-gray-900 border border-gray-800 px-3 py-1.5 rounded-lg h-[38px]">
+                    <label for="input-back-print-copies" class="text-xs text-gray-400 font-medium whitespace-nowrap">印刷枚数:</label>
+                    <input type="number" id="input-back-print-copies" min="1" max="200" value="1"
+                        class="w-14 bg-gray-950/70 border border-gray-700 rounded px-2 py-0.5 text-right text-xs font-bold text-miyabi focus:outline-none focus:border-miyabi">
+                    <span class="text-xs text-gray-400">枚</span>
+                </div>
+                <button type="button" id="btn-back-print"
+                    class="flex items-center gap-2 px-5 py-2 bg-gradient-to-r from-miyabi to-amber-500 hover:from-amber-500 hover:to-miyabi text-gray-950 font-bold rounded-lg transition-all duration-300 text-sm active:scale-95 shadow-lg shadow-miyabi/20 cursor-pointer">
+                    <i data-lucide="printer" class="w-4 h-4"></i> 裏面を印刷する
+                </button>
+            </div>
+
+            <div id="front-header-divider" class="h-6 w-px bg-gray-700/80 shrink-0"></div>
+
+            <!-- Front / Back Side Switcher -->
+            <div id="side-switcher"
+                class="flex items-center h-[38px] bg-gray-900/90 border border-gray-700/80 rounded-lg p-1 shadow-inner shrink-0"
+                role="tablist" aria-label="表面・裏面切り替え">
+                <button type="button" id="btn-side-front" role="tab" aria-selected="true"
+                    class="flex items-center gap-1.5 h-full px-2.5 rounded-md text-xs font-bold leading-none transition-all bg-gray-700 text-white border border-gray-500/70 shadow-sm cursor-pointer whitespace-nowrap">
+                    <i data-lucide="mail" class="w-3.5 h-3.5 text-miyabi"></i> 表面
+                </button>
+                <button type="button" id="btn-side-back" role="tab" aria-selected="false"
+                    class="flex items-center gap-1.5 h-full px-2.5 rounded-md text-xs font-bold leading-none transition-all text-gray-400 hover:text-gray-200 border border-transparent cursor-pointer whitespace-nowrap">
+                    <i data-lucide="palette" class="w-3.5 h-3.5"></i> 裏面
+                </button>
+            </div>
+
+            <div class="h-6 w-px bg-gray-700/80 shrink-0"></div>
+
+            <button id="btn-settings"
+                class="flex items-center justify-center p-2 bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white rounded-lg transition-all duration-300 border border-gray-700 active:scale-95 shadow-md"
+                title="設定">
+                <i data-lucide="settings" class="w-5 h-5"></i>
+            </button>
+
+            <button id="btn-quit"
+                class="flex items-center justify-center p-2 bg-red-900/40 hover:bg-red-800/40 text-red-400 hover:text-red-300 rounded-lg transition-all duration-300 border border-red-900/60 active:scale-95 shadow-md"
+                title="アプリを終了">
+                <i data-lucide="power" class="w-5 h-5"></i>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="flex-1 flex overflow-hidden">
+        <!-- Left Pane: Address Grid -->
+        <section id="address-grid-pane"
+            class="flex-1 flex flex-col p-6 overflow-hidden min-w-[50%] border-r border-gray-800/50">
+            <!-- Mode Label and Main Toolbar Toggle -->
+            <div class="flex items-center gap-2 mb-1.5">
+                <button type="button" id="current-mode-label"
+                    class="inline-flex items-center px-2 py-1 rounded bg-gray-900/90 hover:bg-gray-800 border border-gray-800 hover:border-gray-700 text-[11px] font-bold text-miyabi whitespace-nowrap shadow-sm cursor-pointer transition-all focus:outline-none"
+                    title="クリックして動作モード設定を開く">動作モード：年賀状送付モード</button>
+                <button type="button" id="btn-toggle-main-toolbar"
+                    class="flex items-center justify-center px-2 h-[26px] rounded bg-gray-900/60 hover:bg-gray-800 text-gray-400 hover:text-gray-200 border border-gray-800 hover:border-gray-700 transition-all cursor-pointer focus:outline-none"
+                    title="ツールバーを折りたたむ">
+                    <i id="icon-toggle-main-toolbar" data-lucide="chevron-up" class="w-4 h-4 transition-transform duration-200"></i>
+                </button>
+                <button type="button" id="btn-toggle-preview"
+                    class="ml-auto flex items-center gap-1.5 px-2.5 h-[26px] rounded bg-gray-900/80 hover:bg-gray-800 text-gray-300 hover:text-white border border-gray-800 hover:border-gray-700 text-[11px] font-medium transition-all cursor-pointer focus:outline-none shadow-sm"
+                    title="はがきプレビューの表示切替">
+                    <i data-lucide="panel-right-open" class="w-3.5 h-3.5 text-gray-400"></i>
+                </button>
+            </div>
+
+            <div id="main-toolbar-container" class="transition-all duration-300 origin-top flex flex-col overflow-hidden">
+                <!-- Grid Controls -->
+                <div class="flex justify-between items-start mb-4 gap-4">
+                    <div class="flex flex-col items-start gap-2">
+                        <button id="btn-print-list"
+                        class="flex items-center gap-1.5 px-3 py-1.5 bg-blue-950/40 hover:bg-blue-900/40 text-blue-400 hover:text-blue-300 border border-blue-900/60 rounded-lg transition-all text-xs font-medium">
+                        <i data-lucide="printer" class="w-3.5 h-3.5"></i> 住所録一覧印刷
+                    </button>
+                    <div class="flex items-center gap-3">
+                        <button id="btn-add-row"
+                            class="flex items-center gap-1.5 px-3 py-1.5 bg-green-950/40 hover:bg-green-900/40 text-green-400 hover:text-green-300 border border-green-900/60 rounded-lg transition-all text-xs font-medium">
+                            <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i> 新規追加
+                        </button>
+                        <button id="btn-delete-row"
+                            class="flex items-center gap-1.5 px-3 py-1.5 bg-red-950/40 hover:bg-red-900/40 text-red-400 hover:text-red-300 border border-red-900/60 rounded-lg transition-all text-xs font-medium">
+                            <i data-lucide="trash" class="w-3.5 h-3.5"></i> 選択行削除
+                        </button>
+                        <button id="btn-edit-history"
+                            class="flex items-center gap-1.5 px-3 py-1.5 bg-amber-950/40 hover:bg-amber-900/40 text-amber-400 hover:text-amber-300 border border-amber-900/60 rounded-lg transition-all text-xs font-medium">
+                            <i data-lucide="history" class="w-3.5 h-3.5"></i> 送受履歴変更
+                        </button>
+                    </div>
+                    <!-- Toggle Buttons -->
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <button type="button" id="btn-toggle-check"
+                            class="flex items-center gap-1.5 px-2 py-1 rounded bg-gray-900/60 hover:bg-gray-800 text-[11px] text-gray-400 hover:text-gray-200 border border-gray-800 hover:border-gray-700 transition-all cursor-pointer select-none focus:outline-none"
+                            aria-expanded="false" title="クリックして住所録チェックボタンを展開">
+                            <i id="icon-toggle-check" data-lucide="chevron-right"
+                                class="w-3.5 h-3.5 transition-transform duration-200"></i>
+                            <span class="font-medium tracking-wider">住所録チェック</span>
+                        </button>
+                        <button type="button" id="btn-toggle-batch"
+                            class="flex items-center gap-1.5 px-2 py-1 rounded bg-gray-900/60 hover:bg-gray-800 text-[11px] text-gray-400 hover:text-gray-200 border border-gray-800 hover:border-gray-700 transition-all cursor-pointer select-none focus:outline-none"
+                            aria-expanded="false" title="クリックして一括更新ボタンを展開">
+                            <i id="icon-toggle-batch" data-lucide="chevron-right"
+                                class="w-3.5 h-3.5 transition-transform duration-200"></i>
+                            <span class="font-medium tracking-wider">一括更新</span>
+                        </button>
+                        <button type="button" id="btn-toggle-csv"
+                            class="flex items-center gap-1.5 px-2 py-1 rounded bg-gray-900/60 hover:bg-gray-800 text-[11px] text-gray-400 hover:text-gray-200 border border-gray-800 hover:border-gray-700 transition-all cursor-pointer select-none focus:outline-none"
+                            aria-expanded="false" title="クリックしてCSV操作ボタンを展開">
+                            <i id="icon-toggle-csv" data-lucide="chevron-right"
+                                class="w-3.5 h-3.5 transition-transform duration-200"></i>
+                            <span class="font-medium tracking-wider">CSV操作</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="flex flex-col items-start">
+                    <span class="text-[10px] text-gray-500 uppercase tracking-wider mb-1 ml-1">フィルタ条件:</span>
+                    <div class="flex flex-col items-start gap-1.5 border border-gray-800 rounded-lg p-2">
+                        <!-- Row 1: Kana, Print Target, Send Status, Receive Status -->
+                        <div class="flex items-center gap-1.5">
+                            <select id="filter-kana"
+                                class="bg-gray-900 border border-gray-800 text-[10px] px-1.5 py-1 rounded-lg text-gray-300 focus:outline-none focus:border-miyabi cursor-pointer">
+                                <option value="">フリガナ: 全て</option>
+                                <option value="ア">ア行</option>
+                                <option value="カ">カ行</option>
+                                <option value="サ">サ行</option>
+                                <option value="タ">タ行</option>
+                                <option value="ナ">ナ行</option>
+                                <option value="ハ">ハ行</option>
+                                <option value="マ">マ行</option>
+                                <option value="ヤ">ヤ行</option>
+                                <option value="ラ">ラ行</option>
+                                <option value="ワ">ワ行</option>
+                            </select>
+                            <select id="filter-print-target"
+                                class="bg-gray-900 border border-gray-800 text-[10px] px-1 py-1 rounded-lg text-gray-300 focus:outline-none focus:border-miyabi cursor-pointer">
+                                <option value="">印刷: 全て</option>
+                                <option value="true">指定あり</option>
+                                <option value="pending">保留中</option>
+                                <option value="false">指定なし</option>
+                            </select>
+                            <select id="filter-send-status"
+                                class="bg-gray-900 border border-gray-800 text-[10px] px-1 py-1 rounded-lg text-gray-300 focus:outline-none focus:border-miyabi cursor-pointer">
+                                <option value="">送付状況: 全て</option>
+                                <option value="送">送</option>
+                                <option value="喪送">喪送</option>
+                            </select>
+                            <select id="filter-receive-status"
+                                class="bg-gray-900 border border-gray-800 text-[10px] px-1 py-1 rounded-lg text-gray-300 focus:outline-none focus:border-miyabi cursor-pointer">
+                                <option value="">受取状況: 全て</option>
+                                <option value="喪受">喪受</option>
+                                <option value="受">受</option>
+                            </select>
+                        </div>
+                        <!-- Row 2: Recommended Address, Stop Sending, Search Box -->
+                        <div class="flex items-center gap-1.5">
+                            <select id="filter-recommended-address"
+                                class="bg-gray-900 border border-gray-800 text-[10px] px-1.5 py-1 rounded-lg text-gray-300 focus:outline-none focus:border-miyabi cursor-pointer">
+                                <option value="">推奨住所: 全て</option>
+                                <option value="exists">推奨住所あり</option>
+                            </select>
+                            <select id="filter-stop-sending"
+                                class="bg-gray-900 border border-gray-800 text-[10px] px-1 py-1 rounded-lg text-gray-300 focus:outline-none focus:border-miyabi cursor-pointer">
+                                <option value="not_stopped" selected>送付停止: 以外</option>
+                                <option value="stopped">送付停止: 停止</option>
+                                <option value="">送付停止: 全て</option>
+                            </select>
+                            <div class="relative w-44">
+                                <input type="text" id="search-input" placeholder="検索..." autocomplete="off"
+                                    class="w-full bg-gray-900 border border-gray-800 text-xs px-3 py-1 pl-7 rounded-lg text-gray-200 placeholder-gray-500 focus:outline-none focus:border-miyabi transition-all">
+                                <i data-lucide="search" class="w-3 h-3 text-gray-500 absolute left-2 top-2"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Check & Batch Buttons Expanded Containers -->
+            <div class="flex flex-col gap-2 px-1">
+                <!-- Check Buttons Container -->
+                <div id="check-buttons-container" class="hidden mb-2 flex items-center gap-2 flex-wrap bg-gray-900/40 p-2 rounded border border-gray-800">
+                    <button id="btn-zipcheck"
+                        class="flex items-center gap-1 px-2 py-1 bg-gray-800 hover:bg-cyan-900/40 text-[10px] text-gray-300 hover:text-cyan-400 border border-gray-700 hover:border-cyan-800 rounded transition-all font-medium whitespace-nowrap"
+                        title="全レコードの郵便番号と住所（町域名まで）をzipcloudで一括検証する">
+                        <i data-lucide="map-pin-check-inside" class="w-3 h-3"></i> 郵便番号チェック
+                    </button>
+                    <button id="btn-namecheck"
+                        class="flex items-center gap-1 px-2 py-1 bg-gray-800 hover:bg-fuchsia-900/40 text-[10px] text-gray-300 hover:text-fuchsia-400 border border-gray-700 hover:border-fuchsia-800 rounded transition-all font-medium whitespace-nowrap"
+                        title="全レコードの宛名の重複をチェックする">
+                        <i data-lucide="users" class="w-3 h-3"></i> 宛名チェック
+                    </button>
+                </div>
+
+                <!-- Batch Buttons Container -->
+                <div id="batch-buttons-container" class="hidden flex items-center gap-2 flex-wrap bg-gray-900/40 p-2 rounded border border-gray-800">
+                    <button id="btn-batch-print-target-on"
+                        class="flex items-center gap-1 px-2 py-1 bg-gray-800 hover:bg-green-900/40 text-[10px] text-gray-300 hover:text-green-400 border border-gray-700 hover:border-green-800 rounded transition-all font-medium whitespace-nowrap"
+                        title="表示中の全レコードを印刷するに更新">
+                        <i data-lucide="check" class="w-3 h-3"></i> 印刷指定
+                    </button>
+                    <button id="btn-batch-print-target-off"
+                        class="flex items-center gap-1 px-2 py-1 bg-gray-800 hover:bg-red-900/40 text-[10px] text-gray-300 hover:text-red-400 border border-gray-700 hover:border-red-800 rounded transition-all font-medium whitespace-nowrap"
+                        title="表示中の全レコードの印刷指定をクリアする">
+                        <i data-lucide="x" class="w-3 h-3"></i> 印刷指定
+                    </button>
+                    <span class="text-gray-700 mx-1">|</span>
+                    <button id="btn-batch-send-status-on"
+                        class="flex items-center gap-1 px-2 py-1 bg-gray-800 hover:bg-green-900/40 text-[10px] text-gray-300 hover:text-green-400 border border-gray-700 hover:border-green-800 rounded transition-all font-medium whitespace-nowrap"
+                        title="表示中の全レコードの送付状況を送にする">
+                        <i data-lucide="check" class="w-3 h-3"></i> 送付状況
+                    </button>
+                    <button id="btn-batch-send-status-off"
+                        class="flex items-center gap-1 px-2 py-1 bg-gray-800 hover:bg-red-900/40 text-[10px] text-gray-300 hover:text-red-400 border border-gray-700 hover:border-red-800 rounded transition-all font-medium whitespace-nowrap"
+                        title="表示中の全レコードの送付状況をクリアする">
+                        <i data-lucide="x" class="w-3 h-3"></i> 送付状況
+                    </button>
+                    <span class="text-gray-700 mx-1">|</span>
+                    <button id="btn-batch-receive-status-on"
+                        class="flex items-center gap-1 px-2 py-1 bg-gray-800 hover:bg-green-900/40 text-[10px] text-gray-300 hover:text-green-400 border border-gray-700 hover:border-green-800 rounded transition-all font-medium whitespace-nowrap"
+                        title="表示中の全レコードの受取状況を受にする">
+                        <i data-lucide="check" class="w-3 h-3"></i> 受取状況
+                    </button>
+                    <button id="btn-batch-receive-status-off"
+                        class="flex items-center gap-1 px-2 py-1 bg-gray-800 hover:bg-red-900/40 text-[10px] text-gray-300 hover:text-red-400 border border-gray-700 hover:border-red-800 rounded transition-all font-medium whitespace-nowrap"
+                        title="表示中の全レコードの受取状況をクリアする">
+                        <i data-lucide="x" class="w-3 h-3"></i> 受取状況
+                    </button>
+                    <span class="text-gray-700 mx-1">|</span>
+                    <button id="btn-rebuild-history"
+                        class="flex items-center gap-1 px-2 py-1 bg-gray-800 hover:bg-amber-900/40 text-[10px] text-gray-300 hover:text-amber-400 border border-gray-700 hover:border-amber-800 rounded transition-all font-medium whitespace-nowrap"
+                        title="印刷対象年度より古い年度のデータから履歴列を再構築する">
+                        <i data-lucide="history" class="w-3 h-3"></i> 履歴更新
+                    </button>
+                </div>
+
+                <!-- CSV Buttons Container -->
+                <div id="csv-buttons-container" class="hidden flex items-center gap-2 flex-wrap bg-gray-900/40 p-2 rounded border border-gray-800">
+                    <button id="btn-csv-import"
+                        class="flex items-center gap-1.5 px-2.5 py-1 bg-gray-800 hover:bg-sky-950/60 text-[11px] text-gray-300 hover:text-sky-400 border border-gray-700 hover:border-sky-800 rounded transition-all font-medium whitespace-nowrap"
+                        title="CSVファイルから住所録データをインポートする">
+                        <i data-lucide="file-up" class="w-3.5 h-3.5 text-sky-400"></i> CSVインポート
+                    </button>
+                    <button id="btn-csv-export"
+                        class="flex items-center gap-1.5 px-2.5 py-1 bg-gray-800 hover:bg-sky-950/60 text-[11px] text-gray-300 hover:text-sky-400 border border-gray-700 hover:border-sky-800 rounded transition-all font-medium whitespace-nowrap"
+                        title="住所録情報と全年度の送受履歴データをCSV形式でエクスポートする">
+                        <i data-lucide="file-text" class="w-3.5 h-3.5 text-sky-400"></i> CSVエクスポート
+                    </button>
+                </div>
+            </div>
+            </div> <!-- End of main-toolbar-container -->
+
+            <!-- Spreadsheet Wrapper -->
+            <div
+                class="flex-1 overflow-hidden relative bg-gray-950/30 rounded-xl border border-gray-800/80 shadow-2xl flex flex-col">
+                <div id="contacts-table" class="w-full flex-1"></div>
+            </div>
+
+            <!-- Footer Status / Instructions -->
+            <div class="mt-4 flex justify-between text-xs text-gray-500">
+                <div class="flex gap-4">
+                    <span>総件数: <span id="stat-total" class="font-bold text-gray-400">0</span>件</span>
+                    <span>表示件数: <span id="stat-displayed" class="font-bold text-blue-400">0</span>件</span>
+                    <span>印刷指定: <span id="stat-target" class="font-bold text-miyabi">0</span>件</span>
+                </div>
+                <div>ダブルクリックでセルを直接編集できます。</div>
+            </div>
+        </section>
+
+        <!-- Right Pane: Postcard Preview -->
+        <section id="postcard-preview-pane"
+            class="w-[450px] shrink-0 bg-gray-950/40 p-6 flex flex-col items-center justify-start overflow-y-auto border-l border-gray-900 sticky top-0 self-start max-h-screen preview-pane transition-[width,opacity,padding,margin] duration-300 ease-in-out">
+            <h2
+                class="text-xs font-bold uppercase tracking-wider text-gray-500 mb-6 flex items-center gap-2 w-full justify-start">
+                <i data-lucide="eye" class="w-4 h-4"></i> はがき宛名面プレビュー
+            </h2>
+
+            <!-- Postcard Preview Wrapper (constrained size on screen) -->
+            <div class="relative w-[270px] h-[400px] flex justify-center items-start">
+                <!-- Postcard Preview Container (actual physical size scaled down) -->
+                <div class="absolute top-0 origin-top shadow-2xl rounded shadow-black/80 w-[100mm] h-[148mm] bg-washi text-gray-950 border border-amber-900/20 overflow-hidden transform transition-all duration-300 select-none group"
+                    id="postcard-preview-container" style="transform: scale(0.7143);">
+                    <!-- Postcard template background image -->
+                    <img src="/assets/postcard_template.jpg" alt="はがきテンプレート"
+                        class="absolute inset-0 w-full h-full object-fill pointer-events-none" />
+
+                    <!-- Recipient Zip Code (positioned absolute via config) -->
+                    <div id="preview-recipient-zip"
+                        class="absolute font-mincho tracking-widest text-xl text-gray-900 flex select-none font-semibold">
+                        <!-- Letters placed absolutely/spread by JS -->
+                    </div>
+
+                    <!-- Recipient Address -->
+                    <div id="preview-recipient-address"
+                        class="absolute font-mincho leading-relaxed text-sm text-gray-900 flex flex-row-reverse items-start select-none py-1 h-[100mm]">
+                        <div id="preview-address1" class="tate-gaki recipient-addr-1"></div>
+                        <div id="preview-address2" class="tate-gaki recipient-addr-2 self-end text-xs opacity-90"></div>
+                    </div>
+
+                    <!-- Recipient Name & Joint Names -->
+                    <div id="preview-recipient-names"
+                        class="absolute font-mincho text-xl text-gray-900 flex select-none justify-center">
+                        <!-- Multi-recipient container for tate-gaki alignment -->
+                        <div id="preview-recipient-container" class="flex flex-row-reverse gap-3.5 items-start">
+                            <!-- Populated by JS -->
+                        </div>
+                    </div>
+
+                    <!-- Sender Area (Optional) -->
+                    <div id="preview-sender-container" class="absolute font-mincho text-gray-800 select-none">
+                        <!-- Sender Zip Code -->
+                        <div id="preview-sender-zip"
+                            class="font-mincho tracking-widest font-semibold flex mb-1 text-[9px]">
+                        </div>
+                        <!-- Sender Address (address1 + address2 as separate vertical columns) -->
+                        <div id="preview-sender-address"
+                            class="flex flex-row-reverse items-start leading-tight text-[9px]">
+                            <div id="preview-sender-address1" class="tate-gaki sender-addr"></div>
+                            <div id="preview-sender-address2" class="tate-gaki sender-addr sender-addr-2-indent"></div>
+                        </div>
+                        <!-- Sender Name -->
+                        <div id="preview-sender-name" class="tate-gaki sender-name"></div>
+                        <!-- Sender Joint Names -->
+                        <div id="preview-sender-joint-names" class="tate-gaki sender-name"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Preview Instructions/Tips -->
+            <div class="mt-8 text-center text-xs text-gray-500 max-w-xs leading-relaxed">
+                <p>上のハガキは画面上の縮小プレビューです。</p>
+                <p class="mt-1">「はがき印刷」をクリックすると、実際のハガキサイズ（横100mm × 縦148mm）で一括出力されます。</p>
+            </div>
+        </section>
+
+        <!-- Back-side Design Editor Pane (Hidden by default) -->
+        <section id="backside-editor-pane" class="hidden flex-1 flex overflow-hidden bg-kurogane">
+            <!-- Left Tool Panel -->
+            <aside class="w-72 shrink-0 border-r border-gray-800/80 bg-gray-950/60 p-4 overflow-y-auto flex flex-col gap-5">
+                <!-- Postcard Orientation -->
+                <div class="space-y-2">
+                    <h2 class="text-xs font-bold text-gray-400 uppercase tracking-wider flex items-center gap-1.5">
+                        <i data-lucide="smartphone" class="w-3.5 h-3.5 text-miyabi"></i> はがきの向き
+                    </h2>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button" id="btn-back-portrait"
+                            class="flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold border transition-all bg-miyabi/20 border-miyabi text-miyabi cursor-pointer">
+                            <i data-lucide="rectangle-vertical" class="w-4 h-4"></i> 縦向き
+                        </button>
+                        <button type="button" id="btn-back-landscape"
+                            class="flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold border transition-all bg-gray-900 border-gray-700 text-gray-300 hover:bg-gray-800 cursor-pointer">
+                            <i data-lucide="rectangle-horizontal" class="w-4 h-4"></i> 横向き
+                        </button>
+                    </div>
+                    <p id="back-size-label" class="text-[11px] text-gray-500 text-center">100mm × 148mm（はがき縦）</p>
+                </div>
+
+                <!-- Add Objects -->
+                <div class="space-y-2 border-t border-gray-800/80 pt-4">
+                    <h2 class="text-xs font-bold text-gray-400 uppercase tracking-wider flex items-center gap-1.5">
+                        <i data-lucide="plus-circle" class="w-3.5 h-3.5 text-miyabi"></i> オブジェクト追加
+                    </h2>
+                    <div class="grid grid-cols-1 gap-2">
+                        <button type="button" id="btn-back-add-vtext"
+                            class="flex items-center gap-2.5 px-3 py-2.5 bg-gray-800/90 hover:bg-gray-700 text-white rounded-lg text-xs font-semibold border border-gray-700 transition-all active:scale-95 cursor-pointer">
+                            <i data-lucide="align-vertical-distribute-start" class="w-4 h-4 text-miyabi"></i>
+                            <span>縦書きテキストを追加</span>
+                        </button>
+                        <button type="button" id="btn-back-add-htext"
+                            class="flex items-center gap-2.5 px-3 py-2.5 bg-gray-800/90 hover:bg-gray-700 text-white rounded-lg text-xs font-semibold border border-gray-700 transition-all active:scale-95 cursor-pointer">
+                            <i data-lucide="type" class="w-4 h-4 text-sky-400"></i>
+                            <span>横書きテキストを追加</span>
+                        </button>
+                        <button type="button" id="btn-back-add-image"
+                            class="flex items-center gap-2.5 px-3 py-2.5 bg-gray-800/90 hover:bg-gray-700 text-white rounded-lg text-xs font-semibold border border-gray-700 transition-all active:scale-95 cursor-pointer">
+                            <i data-lucide="image-plus" class="w-4 h-4 text-emerald-400"></i>
+                            <span>画像を追加</span>
+                        </button>
+                        <input type="file" id="input-back-add-image" accept="image/*" class="hidden">
+                        <button type="button" id="btn-back-clear-all"
+                            class="mt-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-gray-900/80 hover:bg-red-900/30 text-gray-300 hover:text-red-300 rounded-lg text-xs font-semibold border border-gray-800 hover:border-red-900/50 transition-all active:scale-95 cursor-pointer">
+                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> 白紙にする
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Background Settings -->
+                <div class="space-y-2.5 border-t border-gray-800/80 pt-4">
+                    <h2 class="text-xs font-bold text-gray-400 uppercase tracking-wider flex items-center gap-1.5">
+                        <i data-lucide="wallpaper" class="w-3.5 h-3.5 text-miyabi"></i> 背景設定
+                    </h2>
+                    <div class="flex items-center justify-between gap-2 bg-gray-900/80 border border-gray-800 rounded-lg px-3 py-2">
+                        <label for="input-back-bg-color" class="text-xs text-gray-300">背景色</label>
+                        <div class="flex items-center gap-2">
+                            <input type="color" id="input-back-bg-color" value="#ffffff"
+                                class="w-7 h-7 rounded border border-gray-700 bg-transparent cursor-pointer">
+                            <button type="button" id="btn-back-bg-white"
+                                class="px-2 py-1 text-[11px] bg-gray-800 hover:bg-gray-700 text-gray-300 rounded border border-gray-700 cursor-pointer"
+                                title="背景色を白に戻す">白</button>
+                        </div>
+                    </div>
+                    <div class="flex gap-2">
+                        <button type="button" id="btn-back-bg-image"
+                            class="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-gray-800/90 hover:bg-gray-700 text-white rounded-lg text-xs font-semibold border border-gray-700 transition-all active:scale-95 cursor-pointer">
+                            <i data-lucide="image" class="w-3.5 h-3.5 text-amber-400"></i> 背景画像を選択
+                        </button>
+                        <button type="button" id="btn-back-bg-clear"
+                            class="px-2.5 py-2 bg-gray-900 hover:bg-red-900/40 text-gray-400 hover:text-red-300 rounded-lg text-xs border border-gray-700 transition-all cursor-pointer"
+                            title="背景画像を解除">
+                            <i data-lucide="x" class="w-4 h-4"></i>
+                        </button>
+                        <input type="file" id="input-back-bg-image" accept="image/*" class="hidden">
+                    </div>
+                    <div id="back-bg-fit-row" class="hidden items-center justify-between gap-2 text-xs text-gray-400">
+                        <span>表示方法:</span>
+                        <select id="select-back-bg-fit"
+                            class="bg-gray-900 border border-gray-700 rounded px-2 py-1 text-xs text-gray-200 focus:outline-none">
+                            <option value="cover">全面に合わせる（切り抜き）</option>
+                            <option value="contain">全体を収める（余白あり）</option>
+                            <option value="stretch">引き伸ばして合わせる</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Save / Load Design -->
+                <div class="space-y-2 border-t border-gray-800/80 pt-4">
+                    <h2 class="text-xs font-bold text-gray-400 uppercase tracking-wider flex items-center gap-1.5">
+                        <i data-lucide="folder-kanban" class="w-3.5 h-3.5 text-miyabi"></i> デザイン保存・読込
+                    </h2>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button" id="btn-back-save-design"
+                            class="flex items-center justify-center gap-1.5 px-2.5 py-2 bg-gray-800 hover:bg-gray-700 text-white rounded-lg text-xs font-semibold border border-gray-700 transition-all active:scale-95 cursor-pointer"
+                            title="画像データも内包した .hagaki パッケージとして保存">
+                            <i data-lucide="download" class="w-3.5 h-3.5 text-blue-400"></i> 保存
+                        </button>
+                        <button type="button" id="btn-back-load-design"
+                            class="flex items-center justify-center gap-1.5 px-2.5 py-2 bg-gray-800 hover:bg-gray-700 text-white rounded-lg text-xs font-semibold border border-gray-700 transition-all active:scale-95 cursor-pointer"
+                            title="保存した .hagaki パッケージを読み込み">
+                            <i data-lucide="upload" class="w-3.5 h-3.5 text-green-400"></i> 読込
+                        </button>
+                        <input type="file" id="input-back-load-design" accept=".hagaki,.zip,application/zip" class="hidden">
+                    </div>
+                </div>
+            </aside>
+
+            <!-- Center Canvas Workspace -->
+            <div class="flex-1 flex flex-col overflow-hidden bg-gray-950/40 relative">
+                <!-- Top Canvas Sub-Toolbar -->
+                <div class="flex items-center justify-between px-4 py-2 border-b border-gray-800/80 bg-gray-900/60 shrink-0">
+                    <div class="flex items-center gap-1.5">
+                        <button type="button" id="btn-back-undo" disabled
+                            class="flex items-center gap-1 px-2.5 py-1.5 rounded bg-gray-800/80 hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed text-xs text-gray-200 border border-gray-700 transition-all cursor-pointer"
+                            title="元に戻す (Ctrl+Z)">
+                            <i data-lucide="undo-2" class="w-3.5 h-3.5"></i> 戻す
+                        </button>
+                        <button type="button" id="btn-back-redo" disabled
+                            class="flex items-center gap-1 px-2.5 py-1.5 rounded bg-gray-800/80 hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed text-xs text-gray-200 border border-gray-700 transition-all cursor-pointer"
+                            title="やり直す (Ctrl+Y)">
+                            <i data-lucide="redo-2" class="w-3.5 h-3.5"></i> やり直す
+                        </button>
+                        <div class="h-4 w-px bg-gray-700 mx-1"></div>
+                        <div class="flex items-center gap-1.5 text-xs text-gray-300 px-2 py-1 rounded hover:bg-gray-800/60">
+                            <label class="flex items-center gap-1.5 cursor-pointer select-none">
+                                <input type="checkbox" id="chk-back-safe-guide" checked class="accent-amber-500 cursor-pointer">
+                                <span>余白ガイド</span>
+                            </label>
+                            <input type="number" id="input-back-safe-margin" min="0" max="30" step="0.5" value="5"
+                                class="w-14 bg-gray-900 border border-gray-700 rounded px-1.5 py-0.5 text-right text-xs text-white focus:outline-none focus:border-miyabi"
+                                title="余白ガイドの幅（mm）">
+                            <span class="text-gray-400">mm</span>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button type="button" id="btn-back-zoom-out"
+                            class="p-1.5 rounded bg-gray-800/80 hover:bg-gray-700 text-gray-300 border border-gray-700 cursor-pointer"
+                            title="縮小">
+                            <i data-lucide="zoom-out" class="w-3.5 h-3.5"></i>
+                        </button>
+                        <span id="back-zoom-label" class="text-xs font-mono text-gray-300 w-11 text-center">100%</span>
+                        <button type="button" id="btn-back-zoom-in"
+                            class="p-1.5 rounded bg-gray-800/80 hover:bg-gray-700 text-gray-300 border border-gray-700 cursor-pointer"
+                            title="拡大">
+                            <i data-lucide="zoom-in" class="w-3.5 h-3.5"></i>
+                        </button>
+                        <button type="button" id="btn-back-zoom-reset"
+                            class="px-2 py-1 rounded bg-gray-800/80 hover:bg-gray-700 text-[11px] text-gray-300 border border-gray-700 cursor-pointer">
+                            100%
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Canvas Stage -->
+                <div id="back-canvas-viewport" class="flex-1 overflow-auto flex items-center justify-center p-8">
+                    <div id="back-canvas-zoom-wrapper" class="relative transition-transform duration-150 origin-center">
+                        <div id="back-canvas-frame" class="relative shadow-2xl shadow-black/70 ring-1 ring-white/15 bg-white">
+                            <canvas id="backside-canvas"></canvas>
+                            <!-- 5mm Safe Margin Guide Overlay (non-interactive, excluded from print) -->
+                            <div id="back-safe-guide-overlay"
+                                class="pointer-events-none absolute border border-dashed border-sky-500/60"
+                                style="inset: 20px;"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Property Panel -->
+            <aside class="w-72 shrink-0 border-l border-gray-800/80 bg-gray-950/60 p-4 overflow-y-auto flex flex-col gap-4">
+                <h2 class="text-xs font-bold text-gray-400 uppercase tracking-wider flex items-center gap-1.5 border-b border-gray-800 pb-2">
+                    <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-miyabi"></i> 選択オブジェクト設定
+                </h2>
+
+                <!-- Empty Selection State -->
+                <div id="back-prop-empty" class="text-xs text-gray-400 space-y-3 py-4 leading-relaxed">
+                    <p class="text-gray-300 font-medium">キャンバス上の文字や画像を選択すると、ここで詳細を編集できます。</p>
+                    <ul class="space-y-1.5 text-[11px] text-gray-500 list-disc pl-4">
+                        <li>ドラッグで移動、四隅で拡大縮小、上部ハンドルで回転</li>
+                        <li>テキストはダブルクリックで編集</li>
+                        <li><kbd class="px-1 py-0.5 bg-gray-800 rounded text-gray-300">Delete</kbd> で削除</li>
+                        <li><kbd class="px-1 py-0.5 bg-gray-800 rounded text-gray-300">Ctrl+Z</kbd> で元に戻す</li>
+                        <li>矢印キーで位置を微調整</li>
+                    </ul>
+                </div>
+
+                <!-- Active Object Properties -->
+                <div id="back-prop-active" class="hidden space-y-4">
+                    <!-- Text-specific Controls -->
+                    <div id="back-prop-text-section" class="hidden space-y-3">
+                        <div class="space-y-1">
+                            <label for="input-back-text-content" class="text-xs text-gray-400">テキスト内容</label>
+                            <textarea id="input-back-text-content" rows="4"
+                                class="w-full bg-gray-900 border border-gray-700 rounded-lg p-2 text-xs text-white focus:outline-none focus:border-miyabi resize-y"
+                                placeholder="文字を入力..."></textarea>
+                        </div>
+
+                        <div class="space-y-1">
+                            <span class="text-xs text-gray-400">書き方向</span>
+                            <div class="grid grid-cols-2 gap-1.5">
+                                <button type="button" id="btn-back-dir-vertical"
+                                    class="px-2 py-1.5 rounded text-xs font-semibold border border-gray-700 bg-gray-900 text-gray-300 hover:bg-gray-800 cursor-pointer">
+                                    縦書き
+                                </button>
+                                <button type="button" id="btn-back-dir-horizontal"
+                                    class="px-2 py-1.5 rounded text-xs font-semibold border border-gray-700 bg-gray-900 text-gray-300 hover:bg-gray-800 cursor-pointer">
+                                    横書き
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="space-y-1.5">
+                            <div class="flex items-center justify-between">
+                                <label for="select-back-font-family" class="text-xs text-gray-400">フォント</label>
+                                <button type="button" id="btn-back-load-local-fonts"
+                                    class="flex items-center gap-1 text-[10px] text-miyabi hover:text-amber-300 transition-colors cursor-pointer"
+                                    title="PCのローカルフォント一覧を再読込（Chrome/Edgeでは詳細な日本語フォント名も取得）">
+                                    <i data-lucide="refresh-cw" class="w-2.5 h-2.5"></i> ローカルフォント取得
+                                </button>
+                            </div>
+                            <input type="text" id="input-back-font-filter"
+                                class="w-full bg-gray-900/80 border border-gray-700/80 rounded px-2 py-1 text-[11px] text-gray-200 placeholder-gray-500 focus:outline-none focus:border-miyabi"
+                                placeholder="フォント名で絞り込み...">
+                            <select id="select-back-font-family"
+                                class="w-full bg-gray-900 border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-miyabi">
+                                <optgroup label="おすすめフォント">
+                                    <option value="'Yu Mincho', 'Hiragino Mincho ProN', serif">游明朝（明朝体）</option>
+                                    <option value="'BIZ UDPMincho', 'Yu Mincho', serif">BIZ UDP明朝</option>
+                                    <option value="'UD Digi Kyokasho N-R', 'Yu Mincho', serif">UDデジタル教科書体</option>
+                                    <option value="'HGSeikaishotaiPRO', 'HGS教科書体', 'Yu Mincho', serif">楷書体（筆文字風）</option>
+                                    <option value="'HGKyokashotai', 'Yu Mincho', serif">教科書体</option>
+                                    <option value="'Yu Gothic', 'Meiryo', sans-serif">游ゴシック（ゴシック体）</option>
+                                    <option value="'BIZ UDPGothic', 'Meiryo', sans-serif">BIZ UDPゴシック</option>
+                                    <option value="'Meiryo', sans-serif">メイリオ</option>
+                                </optgroup>
+                                <optgroup id="back-local-fonts-group" label="ローカルフォント（読込中...）"></optgroup>
+                            </select>
+                            <p id="back-local-fonts-status" class="text-[10px] text-gray-500"></p>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-2">
+                            <div class="space-y-1">
+                                <label for="input-back-font-size" class="text-xs text-gray-400">文字サイズ</label>
+                                <input type="number" id="input-back-font-size" min="8" max="160" value="28"
+                                    class="w-full bg-gray-900 border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-miyabi">
+                            </div>
+                            <div class="space-y-1">
+                                <label for="input-back-text-color" class="text-xs text-gray-400">文字色</label>
+                                <div class="flex items-center gap-1.5">
+                                    <input type="color" id="input-back-text-color" value="#1a1a1a"
+                                        class="w-full h-[30px] rounded border border-gray-700 bg-transparent cursor-pointer">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-2">
+                            <button type="button" id="btn-back-bold"
+                                class="flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-xs font-bold border border-gray-700 bg-gray-900 text-gray-300 hover:bg-gray-800 cursor-pointer">
+                                <i data-lucide="bold" class="w-3.5 h-3.5"></i> 太字
+                            </button>
+                            <button type="button" id="btn-back-italic"
+                                class="flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-xs italic border border-gray-700 bg-gray-900 text-gray-300 hover:bg-gray-800 cursor-pointer">
+                                <i data-lucide="italic" class="w-3.5 h-3.5"></i> 斜体
+                            </button>
+                        </div>
+
+                        <div class="space-y-1">
+                            <div class="flex justify-between text-xs text-gray-400">
+                                <label for="input-back-line-height">行間</label>
+                                <span id="back-line-height-val" class="font-mono text-gray-300">1.3</span>
+                            </div>
+                            <input type="range" id="input-back-line-height" min="0.8" max="2.5" step="0.05" value="1.3"
+                                class="w-full accent-amber-500 cursor-pointer">
+                        </div>
+                    </div>
+
+                    <!-- Image-specific Controls -->
+                    <div id="back-prop-image-section" class="hidden space-y-2">
+                        <span class="text-xs text-gray-400">画像操作</span>
+                        <div class="grid grid-cols-2 gap-2">
+                            <button type="button" id="btn-back-flip-x"
+                                class="flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-xs border border-gray-700 bg-gray-900 text-gray-300 hover:bg-gray-800 cursor-pointer">
+                                <i data-lucide="flip-horizontal" class="w-3.5 h-3.5"></i> 左右反転
+                            </button>
+                            <button type="button" id="btn-back-flip-y"
+                                class="flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-xs border border-gray-700 bg-gray-900 text-gray-300 hover:bg-gray-800 cursor-pointer">
+                                <i data-lucide="flip-vertical" class="w-3.5 h-3.5"></i> 上下反転
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Common Object Controls -->
+                    <div class="space-y-3 border-t border-gray-800 pt-3">
+                        <div class="space-y-1">
+                            <div class="flex justify-between text-xs text-gray-400">
+                                <label for="input-back-opacity">不透明度</label>
+                                <span id="back-opacity-val" class="font-mono text-gray-300">100%</span>
+                            </div>
+                            <input type="range" id="input-back-opacity" min="0.1" max="1" step="0.05" value="1"
+                                class="w-full accent-amber-500 cursor-pointer">
+                        </div>
+
+                        <div class="space-y-1">
+                            <span class="text-xs text-gray-400">重ね順</span>
+                            <div class="grid grid-cols-4 gap-1">
+                                <button type="button" id="btn-back-layer-front" title="最前面へ"
+                                    class="px-1.5 py-1.5 rounded text-[11px] bg-gray-900 hover:bg-gray-800 text-gray-300 border border-gray-700 cursor-pointer">最前</button>
+                                <button type="button" id="btn-back-layer-forward" title="1つ前面へ"
+                                    class="px-1.5 py-1.5 rounded text-[11px] bg-gray-900 hover:bg-gray-800 text-gray-300 border border-gray-700 cursor-pointer">前へ</button>
+                                <button type="button" id="btn-back-layer-backward" title="1つ背面へ"
+                                    class="px-1.5 py-1.5 rounded text-[11px] bg-gray-900 hover:bg-gray-800 text-gray-300 border border-gray-700 cursor-pointer">後へ</button>
+                                <button type="button" id="btn-back-layer-back" title="最背面へ"
+                                    class="px-1.5 py-1.5 rounded text-[11px] bg-gray-900 hover:bg-gray-800 text-gray-300 border border-gray-700 cursor-pointer">最後</button>
+                            </div>
+                        </div>
+
+                        <div class="space-y-1">
+                            <span class="text-xs text-gray-400">中央揃え</span>
+                            <div class="grid grid-cols-2 gap-2">
+                                <button type="button" id="btn-back-center-h"
+                                    class="flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-xs bg-gray-900 hover:bg-gray-800 text-gray-300 border border-gray-700 cursor-pointer">
+                                    <i data-lucide="align-center-horizontal" class="w-3.5 h-3.5"></i> 左右中央
+                                </button>
+                                <button type="button" id="btn-back-center-v"
+                                    class="flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-xs bg-gray-900 hover:bg-gray-800 text-gray-300 border border-gray-700 cursor-pointer">
+                                    <i data-lucide="align-center-vertical" class="w-3.5 h-3.5"></i> 上下中央
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-2 pt-1">
+                            <button type="button" id="btn-back-duplicate"
+                                class="flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg text-xs font-semibold bg-gray-800 hover:bg-gray-700 text-white border border-gray-700 cursor-pointer">
+                                <i data-lucide="copy" class="w-3.5 h-3.5"></i> 複製
+                            </button>
+                            <button type="button" id="btn-back-delete"
+                                class="flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg text-xs font-semibold bg-red-900/40 hover:bg-red-800/50 text-red-300 border border-red-900/60 cursor-pointer">
+                                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> 削除
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </aside>
+        </section>
+    </main>
+
+    <!-- Settings Dialog Modal (Hidden by default) -->
+    <div id="settings-modal"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-300">
+        <div
+            class="bg-gray-900 border border-gray-800 rounded-2xl overflow-hidden w-[600px] max-h-[90vh] flex flex-col shadow-2xl transform scale-95 transition-transform duration-300">
+            <!-- Modal Header -->
+            <div class="px-6 py-4 border-b border-gray-800 flex justify-between items-center bg-gray-900/50">
+                <h3 class="text-base font-bold text-white flex items-center gap-2">
+                    <i data-lucide="sliders" class="w-4 h-4 text-miyabi"></i> 設定画面
+                </h3>
+                <button id="btn-close-settings" class="text-gray-400 hover:text-white transition-all active:scale-90">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- Modal Content (Scrollable) -->
+            <div class="p-6 overflow-y-auto space-y-6 flex-1 text-sm text-gray-300">
+                <!-- Tabs header -->
+                <div class="flex border-b border-gray-800 gap-6 text-xs font-bold tracking-wider mb-4">
+                    <button class="tab-btn border-b-2 border-miyabi text-miyabi pb-2"
+                        data-tab="tab-sender">差出人設定</button>
+                    <button class="tab-btn text-gray-400 hover:text-white pb-2" data-tab="tab-font">フォント設定</button>
+                    <button class="tab-btn text-gray-400 hover:text-white pb-2" data-tab="tab-zip">郵便番号の微調整</button>
+                    <button class="tab-btn text-gray-400 hover:text-white pb-2" data-tab="tab-print">印刷ズレ補正</button>
+                    <button class="tab-btn text-gray-400 hover:text-white pb-2" data-tab="tab-mode">動作モード</button>
+                </div>
+
+                <!-- Tab: Sender info -->
+                <div id="tab-sender" class="tab-content space-y-4">
+                    <div class="flex items-center justify-between p-3 bg-gray-950/40 border border-gray-850 rounded-xl">
+                        <div>
+                            <span class="block font-bold text-white text-xs">差出人を宛名面に印刷する</span>
+                            <span class="text-xxs text-gray-500">オンにするとハガキの左下に差出人情報を印刷します。</span>
+                        </div>
+                        <label class="relative inline-flex items-center cursor-pointer">
+                            <input type="checkbox" id="chk-print-sender" class="sr-only peer">
+                            <div
+                                class="w-9 h-5 bg-gray-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-miyabi">
+                            </div>
+                        </label>
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-4">
+                        <div class="col-span-1">
+                            <label
+                                class="block text-xxs font-bold uppercase tracking-wider text-gray-500 mb-1.5">郵便番号</label>
+                            <input type="text" id="sender-zip" placeholder="123-4567"
+                                class="w-full bg-gray-950 border border-gray-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-miyabi text-xs">
+                        </div>
+                        <div class="col-span-2">
+                            <label
+                                class="block text-xxs font-bold uppercase tracking-wider text-gray-500 mb-1.5">氏名</label>
+                            <input type="text" id="sender-name" placeholder="差出人 太郎"
+                                class="w-full bg-gray-950 border border-gray-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-miyabi text-xs">
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-xxs font-bold uppercase tracking-wider text-gray-500 mb-1.5">連名 <span
+                                class="text-gray-600 font-normal normal-case">(名前の左隣に表示されます)</span></label>
+                        <input type="text" id="sender-joint-names" placeholder="花子"
+                            class="w-full bg-gray-950 border border-gray-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-miyabi text-xs">
+                    </div>
+
+                    <div>
+                        <label class="block text-xxs font-bold uppercase tracking-wider text-gray-500 mb-1.5">住所
+                            1</label>
+                        <input type="text" id="sender-address1" placeholder="東京都板橋区○○町1-2"
+                            class="w-full bg-gray-950 border border-gray-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-miyabi text-xs">
+                    </div>
+
+                    <div>
+                        <label class="block text-xxs font-bold uppercase tracking-wider text-gray-500 mb-1.5">住所 2
+                            (マンション名など)</label>
+                        <input type="text" id="sender-address2" placeholder="レジデンス○○ 101号室"
+                            class="w-full bg-gray-950 border border-gray-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-miyabi text-xs">
+                    </div>
+                </div>
+
+                <!-- Tab: Font settings -->
+                <div id="tab-font" class="tab-content hidden space-y-4">
+                    <p class="text-xxs text-gray-500 leading-relaxed mb-2">
+                        郵便番号以外の全フィールド（宛名・連名・住所・差出人）に適用するフォントを選択します。<br>
+                        <span class="text-gray-600">※ ローカルフォントはお使いのPCにインストールされている場合のみ選択できます。</span>
+                    </p>
+                    <div id="font-options-list" class="space-y-2">
+                        <!-- Font radio buttons are dynamically generated by JS -->
+                    </div>
+
+                    <!-- Custom Local Font Selection -->
+                    <div class="mt-4 pt-4 border-t border-gray-800">
+                        <p class="text-xxs text-gray-500 leading-relaxed mb-2">
+                            上記以外のPC内のフォントを使用する場合：<br>
+                            <span class="text-gray-600">※ Chrome / Edge のみ対応。初回読み込み時にブラウザの許可が必要です。</span>
+                        </p>
+
+                        <div class="flex items-center gap-3 p-3 rounded-xl border border-gray-800 bg-gray-950/40 transition-all"
+                            id="custom-font-wrapper">
+                            <input type="radio" name="postcard-font" id="radio-custom-font" value=""
+                                class="accent-miyabi w-4 h-4 shrink-0">
+
+                            <div class="flex-1 min-w-0 flex flex-col gap-2">
+                                <div class="flex items-center gap-2">
+                                    <span class="text-xs font-bold text-white">その他のローカルフォント</span>
+                                    <button id="btn-load-local-fonts"
+                                        class="px-2 py-1 text-[10px] bg-gray-800 hover:bg-gray-700 text-gray-300 border border-gray-700 rounded transition-all">
+                                        一覧を読み込む
+                                    </button>
+                                </div>
+                                <select id="custom-font-select"
+                                    class="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-miyabi hidden disabled:opacity-50">
+                                    <option value="" disabled selected>フォントを選択してください...</option>
+                                </select>
+                                <span id="custom-font-preview"
+                                    class="block text-sm text-gray-400 mt-1 truncate hidden">旧年中はお世話になりました。</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Font Weight Selection -->
+                    <div class="mt-4 pt-4 border-t border-gray-800">
+                        <p class="text-xxs text-gray-500 leading-relaxed mb-2">
+                            フォントの太さ（ウェイト）を選択します。宛名・住所・差出人すべてに適用されます。
+                        </p>
+                        <div id="font-weight-options" class="flex gap-2">
+                            <!-- Font weight radio buttons are dynamically generated by JS -->
+                        </div>
+                    </div>
+                </div>
+
+
+                <!-- Tab: Zip adjustment -->
+                <div id="tab-zip" class="tab-content hidden space-y-6">
+                    <!-- Recipient Zip -->
+                    <div class="space-y-4">
+                        <h4 class="font-bold text-white text-xs border-l-2 border-miyabi pl-2 mb-3">宛先 郵便番号配置</h4>
+
+                        <div class="grid grid-cols-2 gap-6">
+                            <div>
+                                <label class="flex justify-between text-xxs text-gray-400 mb-1">
+                                    <span>上位置 (Y座標)</span>
+                                    <span class="font-bold text-white" id="val-rec-top">17.0mm</span>
+                                </label>
+                                <input type="range" id="range-rec-top" min="5" max="30" step="0.5"
+                                    class="w-full accent-miyabi">
+                            </div>
+                            <div>
+                                <label class="flex justify-between text-xxs text-gray-400 mb-1">
+                                    <span>左位置 (X座標)</span>
+                                    <span class="font-bold text-white" id="val-rec-left">44.5mm</span>
+                                </label>
+                                <input type="range" id="range-rec-left" min="30" max="60" step="0.5"
+                                    class="w-full accent-miyabi">
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-6">
+                            <div>
+                                <label class="flex justify-between text-xxs text-gray-400 mb-1">
+                                    <span>フォントサイズ</span>
+                                    <span class="font-bold text-white" id="val-rec-font">22px</span>
+                                </label>
+                                <input type="range" id="range-rec-font" min="8" max="32" step="1"
+                                    class="w-full accent-miyabi">
+                            </div>
+                            <div>
+                                <label class="flex justify-between text-xxs text-gray-400 mb-1">
+                                    <span>文字間隔/ピッチ</span>
+                                    <span class="font-bold text-white" id="val-rec-pitch">6.8mm</span>
+                                </label>
+                                <input type="range" id="range-rec-pitch" min="5.0" max="9.0" step="0.1"
+                                    class="w-full accent-miyabi">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Sender Zip -->
+                    <div class="space-y-4 pt-4 border-t border-gray-800/60">
+                        <h4 class="font-bold text-white text-xs border-l-2 border-miyabi pl-2 mb-3">差出人 郵便番号配置</h4>
+
+                        <div class="grid grid-cols-2 gap-6">
+                            <div>
+                                <label class="flex justify-between text-xxs text-gray-400 mb-1">
+                                    <span>上位置 (Y座標)</span>
+                                    <span class="font-bold text-white" id="val-send-top">127.5mm</span>
+                                </label>
+                                <input type="range" id="range-send-top" min="110" max="140" step="0.5" value="127.5"
+                                    class="w-full accent-miyabi">
+                            </div>
+                            <div>
+                                <label class="flex justify-between text-xxs text-gray-400 mb-1">
+                                    <span>左位置 (X座標)</span>
+                                    <span class="font-bold text-white" id="val-send-left">6.5mm</span>
+                                </label>
+                                <input type="range" id="range-send-left" min="2" max="25" step="0.5"
+                                    class="w-full accent-miyabi">
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-6">
+                            <div>
+                                <label class="flex justify-between text-xxs text-gray-400 mb-1">
+                                    <span>フォントサイズ</span>
+                                    <span class="font-bold text-white" id="val-send-font">14px</span>
+                                </label>
+                                <input type="range" id="range-send-font" min="8" max="20" step="1"
+                                    class="w-full accent-miyabi">
+                            </div>
+                            <div>
+                                <label class="flex justify-between text-xxs text-gray-400 mb-1">
+                                    <span>文字間隔/ピッチ</span>
+                                    <span class="font-bold text-white" id="val-send-pitch">3.7mm</span>
+                                </label>
+                                <input type="range" id="range-send-pitch" min="2.5" max="6.0" step="0.1"
+                                    class="w-full accent-miyabi">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tab: Print Offset -->
+                <div id="tab-print" class="tab-content hidden space-y-4">
+                    <p class="text-xxs text-gray-500 leading-relaxed mb-4">
+                        プリンター固有の印刷ズレをミリメートル単位で補正します。
+                        ここでの補正値はハガキ全体の内容（宛先、差出人、郵便番号）を平行移動させます。
+                    </p>
+
+                    <div class="grid grid-cols-2 gap-6">
+                        <div>
+                            <label class="flex justify-between text-xxs text-gray-400 mb-1">
+                                <span>上方向オフセット (下へのズレ補正)</span>
+                                <span class="font-bold text-white" id="val-off-top">0.0mm</span>
+                            </label>
+                            <input type="range" id="range-off-top" min="-10" max="10" step="0.5"
+                                class="w-full accent-miyabi">
+                        </div>
+                        <div>
+                            <label class="flex justify-between text-xxs text-gray-400 mb-1">
+                                <span>左方向オフセット (右へのズレ補正)</span>
+                                <span class="font-bold text-white" id="val-off-left">0.0mm</span>
+                            </label>
+                            <input type="range" id="range-off-left" min="-10" max="10" step="0.5"
+                                class="w-full accent-miyabi">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tab: Operation Mode -->
+                <div id="tab-mode" class="tab-content hidden space-y-4">
+                    <p class="text-xxs text-gray-500 leading-relaxed mb-4">
+                        はがき印刷の対象条件と、印刷後の送付状況のステータス変更の動作を選択します。
+                    </p>
+                    <div class="space-y-3">
+                        <label
+                            class="flex items-start gap-3 p-3 rounded-xl border border-gray-800 bg-gray-950/40 cursor-pointer transition-all hover:border-gray-600">
+                            <input type="radio" name="operation-mode" value="nenga"
+                                class="mt-0.5 accent-miyabi w-4 h-4 shrink-0" checked>
+                            <div class="flex-1">
+                                <span class="block text-xs font-bold text-white mb-1">年賀状送付モード（デフォルト）</span>
+                                <ul class="text-xxs text-gray-400 list-disc list-inside space-y-0.5">
+                                    <li>対象条件：印刷指定「✓」、送付状況「送以外」、受取状況「喪受以外」</li>
+                                    <li>印刷後ステータス：送付状況を「送」に更新</li>
+                                </ul>
+                            </div>
+                        </label>
+                        <label
+                            class="flex items-start gap-3 p-3 rounded-xl border border-gray-800 bg-gray-950/40 cursor-pointer transition-all hover:border-gray-600">
+                            <input type="radio" name="operation-mode" value="mochu"
+                                class="mt-0.5 accent-miyabi w-4 h-4 shrink-0">
+                            <div class="flex-1">
+                                <span class="block text-xs font-bold text-white mb-1">喪中欠礼送付モード</span>
+                                <ul class="text-xxs text-gray-400 list-disc list-inside space-y-0.5">
+                                    <li>対象条件：印刷指定「✓」、送付状況「喪送以外」</li>
+                                    <li>印刷後ステータス：送付状況を「喪送」に更新</li>
+                                </ul>
+                            </div>
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Modal Footer -->
+            <div class="px-6 py-4 border-t border-gray-800 flex items-center justify-between gap-3 bg-gray-900/50">
+                <a href="/licenses" target="_blank" rel="noopener noreferrer"
+                    class="flex items-center gap-1.5 text-xs text-gray-400 hover:text-miyabi transition-colors">
+                    <i data-lucide="scale" class="w-3.5 h-3.5"></i>
+                    <span>ライセンス情報</span>
+                </a>
+                <div class="flex items-center gap-3">
+                    <button id="btn-cancel-settings"
+                        class="px-4 py-2 text-xs text-gray-400 hover:text-white transition-all font-medium">
+                        キャンセル
+                    </button>
+                    <button id="btn-save-settings"
+                        class="px-5 py-2 text-xs bg-miyabi hover:bg-amber-500 text-gray-950 font-bold rounded-lg transition-all active:scale-95 shadow-lg shadow-miyabi/10">
+                        設定を適用
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- File Select Modal -->
+    <div id="file-select-modal"
+        class="fixed inset-0 z-[60] flex items-center justify-center bg-black/85 backdrop-blur-md opacity-0 pointer-events-none transition-opacity duration-300">
+        <div
+            class="modal-inner bg-gray-900 border border-gray-700 rounded-2xl overflow-y-auto max-h-[90vh] w-[480px] shadow-2xl transform scale-95 transition-transform duration-300 p-8">
+            <div class="flex items-center gap-3 mb-5">
+                <div class="p-2.5 bg-green-900/40 border border-green-700/40 rounded-xl">
+                    <i data-lucide="file-spreadsheet" class="w-6 h-6 text-green-400"></i>
+                </div>
+                <div>
+                    <h3 class="text-base font-bold text-white">住所録ファイルを開く</h3>
+                    <p class="text-xs text-gray-400 mt-0.5">読み込むExcelファイル（.xlsx）を選択してください</p>
+                </div>
+            </div>
+
+            <!-- Recent Files Section (hidden when empty) -->
+            <div id="recent-files-section" class="hidden mb-4">
+                <div class="flex items-center gap-1.5 text-xs font-bold text-gray-300 mb-2">
+                    <i data-lucide="history" class="w-3.5 h-3.5 text-miyabi"></i>
+                    <span>最近開いたファイル</span>
+                </div>
+                <div id="recent-files-list" class="space-y-1.5"></div>
+            </div>
+
+            <div
+                class="bg-gray-950/60 border border-gray-800 rounded-xl p-4 mb-4 text-xs text-gray-400 leading-relaxed space-y-1.5">
+                <p class="flex items-start gap-2"><i data-lucide="info"
+                        class="w-3.5 h-3.5 text-miyabi mt-0.5 shrink-0"></i>
+                    住所録シート（氏名・住所等）と年度管理シート（送付状況・受取状況）を含むExcelファイルを選択してください。
+                </p>
+                <p class="flex items-start gap-2"><i data-lucide="save"
+                        class="w-3.5 h-3.5 text-miyabi mt-0.5 shrink-0"></i>
+                    「Excel保存」ボタンは選択したファイルに上書き保存します。
+                </p>
+                <p class="flex items-start gap-2"><i data-lucide="file-plus"
+                        class="w-3.5 h-3.5 text-cyan-400 mt-0.5 shrink-0"></i>
+                    「住所録を新規作成」ボタンで本アプリで管理可能な新規ファイルを出力します。出力したファイルはエクセルでも編集・住所追加できますが、列やシートを大幅に変更すると本アプリで正常に読み込めなくなる可能性があります。
+                </p>
+                <p class="flex items-start gap-2"><i data-lucide="file-spreadsheet"
+                        class="w-3.5 h-3.5 text-sky-400 mt-0.5 shrink-0"></i>
+                    「住所録を新規作成してCSVインポート」で、白紙の新規住所録を作成し手持ちのCSVデータを一括取込できます。
+                </p>
+            </div>
+
+            <!-- New Address Book & CSV Import Action Buttons -->
+            <div class="mb-5 flex flex-col gap-2">
+                <div>
+                    <button id="btn-modal-export-template"
+                        class="flex items-center gap-1.5 px-3 py-1.5 text-xs text-gray-300 hover:text-cyan-300 bg-gray-950/40 hover:bg-gray-800/60 border border-gray-800 hover:border-cyan-800/60 rounded-lg transition-all"
+                        title="新規住所録ファイルを作成して保存">
+                        <i data-lucide="file-plus" class="w-3.5 h-3.5 text-cyan-400"></i> 住所録を新規作成
+                    </button>
+                </div>
+                <div>
+                    <button id="btn-modal-create-and-import-csv"
+                        class="flex items-center gap-1.5 px-3 py-1.5 text-xs text-gray-300 hover:text-sky-300 bg-gray-950/40 hover:bg-gray-800/60 border border-gray-800 hover:border-sky-800/60 rounded-lg transition-all"
+                        title="新規住所録ファイルを作成し、CSVファイルからデータをインポートします">
+                        <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5 text-sky-400"></i> 住所録を新規作成してCSVインポート
+                    </button>
+                </div>
+            </div>
+
+            <!-- Action Buttons Row -->
+            <div class="flex justify-end gap-3 pt-3 border-t border-gray-800/60">
+                <button id="btn-modal-cancel"
+                    class="px-4 py-2 text-sm text-gray-400 hover:text-white transition-all font-medium">キャンセル</button>
+                <button id="btn-modal-select-file"
+                    class="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-green-700 to-emerald-600 hover:from-emerald-600 hover:to-green-700 text-white font-bold rounded-xl transition-all duration-300 text-sm active:scale-95 shadow-lg shadow-green-900/30">
+                    <i data-lucide="folder-open" class="w-4 h-4"></i> ファイルを選択
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Backside Design Load Modal -->
+    <div id="backside-load-modal"
+        class="fixed inset-0 z-[60] flex items-center justify-center bg-black/85 backdrop-blur-md opacity-0 pointer-events-none transition-opacity duration-300">
+        <div
+            class="modal-inner bg-gray-900 border border-gray-700 rounded-2xl overflow-y-auto max-h-[90vh] w-[480px] shadow-2xl transform scale-95 transition-transform duration-300 p-8">
+            <div class="flex items-center gap-3 mb-5">
+                <div class="p-2.5 bg-amber-900/40 border border-amber-700/40 rounded-xl">
+                    <i data-lucide="folder-kanban" class="w-6 h-6 text-miyabi"></i>
+                </div>
+                <div>
+                    <h3 class="text-base font-bold text-white">裏面デザインを読み込む</h3>
+                    <p class="text-xs text-gray-400 mt-0.5">保存済みのデザインファイル（.hagaki）を選択してください</p>
+                </div>
+            </div>
+
+            <!-- Recent Backside Designs Section (hidden when empty) -->
+            <div id="backside-recent-files-section" class="hidden mb-4">
+                <div class="flex items-center gap-1.5 text-xs font-bold text-gray-300 mb-2">
+                    <i data-lucide="history" class="w-3.5 h-3.5 text-miyabi"></i>
+                    <span>最近読み込んだデザイン</span>
+                </div>
+                <div id="backside-recent-files-list" class="space-y-1.5"></div>
+            </div>
+
+            <div
+                class="bg-gray-950/60 border border-gray-800 rounded-xl p-4 mb-5 text-xs text-gray-400 leading-relaxed space-y-1.5">
+                <p class="flex items-start gap-2"><i data-lucide="info"
+                        class="w-3.5 h-3.5 text-miyabi mt-0.5 shrink-0"></i>
+                    「保存」ボタンで書き出した .hagaki デザインパッケージを読み込みます。現在編集中の内容は読み込んだデザインで上書きされます。
+                </p>
+            </div>
+
+            <!-- Action Buttons Row -->
+            <div class="flex justify-end gap-3 pt-3 border-t border-gray-800/60">
+                <button type="button" id="btn-backside-load-cancel"
+                    class="px-4 py-2 text-sm text-gray-400 hover:text-white transition-all font-medium cursor-pointer">キャンセル</button>
+                <button type="button" id="btn-backside-load-select"
+                    class="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-green-700 to-emerald-600 hover:from-emerald-600 hover:to-green-700 text-white font-bold rounded-xl transition-all duration-300 text-sm active:scale-95 shadow-lg shadow-green-900/30 cursor-pointer">
+                    <i data-lucide="folder-open" class="w-4 h-4"></i> ファイルを選択
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Print Confirm Popup Modal -->
+    <div id="print-confirm-modal"
+        class="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-300"
+        style="display:none;">
+        <div
+            class="bg-gray-900 border border-gray-700 rounded-2xl overflow-hidden w-[680px] max-h-[90vh] flex flex-col shadow-2xl transform scale-95 transition-transform duration-300">
+            <!-- Modal Header -->
+            <div
+                class="px-6 py-4 border-b border-gray-800 flex justify-between items-center bg-gradient-to-r from-gray-900 to-gray-800">
+                <h3 id="print-confirm-title" class="text-base font-bold text-white flex items-center gap-2">
+                    <i data-lucide="printer" class="w-5 h-5 text-miyabi"></i> 印刷確認
+                </h3>
+                <button id="btn-print-confirm-close"
+                    class="text-gray-400 hover:text-white transition-all active:scale-90">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <!-- Modal Body -->
+            <div id="print-confirm-body" class="p-6 overflow-y-auto flex-1">
+                <p id="print-confirm-message" class="text-sm text-gray-200 mb-4 whitespace-pre-line leading-relaxed">
+                </p>
+                <div id="print-range-container"
+                    class="mb-4 hidden flex items-center gap-3 p-3 bg-gray-800/50 border border-gray-700 rounded-lg">
+                    <label class="text-sm text-gray-300 font-medium">印刷範囲 (No.):</label>
+                    <input type="number" id="print-range-start"
+                        class="w-20 px-2 py-1 bg-gray-900 border border-gray-600 rounded text-sm text-gray-200 focus:outline-none focus:border-miyabi"
+                        min="1" placeholder="開始" onfocus="this.value=''">
+                    <span class="text-gray-400">〜</span>
+                    <input type="number" id="print-range-end"
+                        class="w-20 px-2 py-1 bg-gray-900 border border-gray-600 rounded text-sm text-gray-200 focus:outline-none focus:border-miyabi"
+                        min="1" placeholder="終了" onfocus="this.value=''">
+                    <span class="text-xs text-gray-500 ml-2">※未入力の場合は全て</span>
+                </div>
+                <div id="print-confirm-table" class="mb-4 hidden"></div>
+                <p id="print-confirm-notice"
+                    class="text-sm text-gray-200 mb-4 whitespace-pre-line leading-relaxed hidden"></p>
+                <div id="print-confirm-media" class="flex flex-col items-center gap-4">
+                    <!-- Images/GIFs will be injected here -->
+                </div>
+            </div>
+            <!-- Modal Footer -->
+            <div class="px-6 py-4 border-t border-gray-800 flex justify-end gap-3 bg-gray-900/50">
+                <button id="btn-print-confirm-cancel"
+                    class="px-5 py-2 text-sm text-gray-400 hover:text-white transition-all font-medium rounded-lg hover:bg-gray-800">キャンセル</button>
+                <button id="btn-print-confirm-ok"
+                    class="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-miyabi to-amber-500 hover:from-amber-500 hover:to-miyabi text-gray-950 font-bold rounded-xl transition-all duration-300 text-sm active:scale-95 shadow-lg shadow-miyabi/20">
+                    <i data-lucide="printer" class="w-4 h-4"></i> 印刷する
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Backside Print Confirm Popup Modal -->
+    <div id="backside-print-confirm-modal"
+        class="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-300"
+        style="display:none;">
+        <div
+            class="bg-gray-900 border border-gray-700 rounded-2xl overflow-hidden w-[680px] max-h-[90vh] flex flex-col shadow-2xl transform scale-95 transition-transform duration-300">
+            <!-- Modal Header -->
+            <div
+                class="px-6 py-4 border-b border-gray-800 flex justify-between items-center bg-gradient-to-r from-gray-900 to-gray-800">
+                <h3 class="text-base font-bold text-white flex items-center gap-2">
+                    <i data-lucide="printer" class="w-5 h-5 text-miyabi"></i> はがき裏面印刷の確認
+                </h3>
+                <button type="button" id="btn-back-print-confirm-close"
+                    class="text-gray-400 hover:text-white transition-all active:scale-90 cursor-pointer">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <!-- Modal Body -->
+            <div class="p-6 overflow-y-auto flex-1 space-y-4">
+                <div class="text-sm text-gray-200 leading-relaxed space-y-1.5">
+                    <p id="back-print-confirm-summary" class="font-semibold text-white"></p>
+                    <p class="text-gray-300">ブラウザの印刷画面が表示されましたら、詳細設定を以下のように設定して印刷してください。</p>
+                </div>
+                <div class="bg-gray-950/70 border border-amber-500/30 rounded-xl p-4 text-sm text-gray-200 space-y-1.5">
+                    <div class="flex items-center gap-2">
+                        <span class="text-miyabi font-bold">・用紙サイズ：</span>
+                        <span class="font-bold text-white">はがき</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="text-miyabi font-bold">・余白：</span>
+                        <span class="font-bold text-white">デフォルト</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="text-miyabi font-bold">・倍率：</span>
+                        <span class="font-bold text-white">既定</span>
+                    </div>
+                </div>
+                <div class="flex flex-col items-center gap-2">
+                    <img id="img-back-print-guide" src="/static/assets/backside_print_sample.jpg"
+                        alt="裏面印刷の設定サンプル"
+                        class="max-h-[340px] w-auto object-contain rounded-xl border border-gray-700 shadow-lg cursor-zoom-in hover:border-miyabi/60 transition-all"
+                        title="クリックして拡大表示">
+                    <span class="text-[11px] text-gray-500">※画像をクリックすると拡大表示できます</span>
+                </div>
+            </div>
+            <!-- Modal Footer -->
+            <div class="px-6 py-4 border-t border-gray-800 flex justify-end gap-3 bg-gray-900/50">
+                <button type="button" id="btn-back-print-confirm-cancel"
+                    class="px-5 py-2 text-sm text-gray-400 hover:text-white transition-all font-medium rounded-lg hover:bg-gray-800 cursor-pointer">キャンセル</button>
+                <button type="button" id="btn-back-print-confirm-ok"
+                    class="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-miyabi to-amber-500 hover:from-amber-500 hover:to-miyabi text-gray-950 font-bold rounded-xl transition-all duration-300 text-sm active:scale-95 shadow-lg shadow-miyabi/20 cursor-pointer">
+                    <i data-lucide="printer" class="w-4 h-4"></i> 印刷する
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Image Lightbox Overlay -->
+    <div id="image-lightbox"
+        class="fixed inset-0 z-[70] flex items-center justify-center bg-black/90 backdrop-blur-md opacity-0 pointer-events-none transition-opacity duration-300 cursor-zoom-out"
+        style="display:none;">
+        <img id="lightbox-img" src="" alt=""
+            class="max-w-[90vw] max-h-[90vh] object-contain rounded-xl shadow-2xl border border-gray-700">
+    </div>
+
+    <!-- 住所録一覧印刷用の一時コンテナ -->
+    <div id="print-section">
+        <div class="print-header">
+            <div id="print-filename"></div>
+            <div id="print-year"></div>
+        </div>
+        <table class="print-table">
+            <thead>
+                <tr id="print-table-header"></tr>
+            </thead>
+            <tbody id="print-table-body"></tbody>
+        </table>
+    </div>
+
+    <!-- History Edit Modal -->
+    <div id="history-edit-modal"
+        class="fixed inset-0 z-[60] flex items-center justify-center bg-black/85 backdrop-blur-md opacity-0 pointer-events-none transition-opacity duration-300">
+        <div
+            class="modal-inner bg-gray-900 border border-gray-700 rounded-2xl overflow-hidden w-[90vw] h-[85vh] shadow-2xl flex flex-col transform scale-95 transition-transform duration-300">
+            <!-- Modal Header -->
+            <div
+                class="px-6 py-4 border-b border-gray-800 flex justify-between items-center bg-gradient-to-r from-gray-900 to-gray-800">
+                <h3 class="text-base font-bold text-white flex items-center gap-2">
+                    <i data-lucide="history" class="w-5 h-5 text-miyabi"></i> 送受履歴変更
+                </h3>
+                <button id="btn-history-edit-close"
+                    class="text-gray-400 hover:text-white transition-all active:scale-90">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- Modal Body -->
+            <div class="flex-1 p-6 overflow-hidden flex flex-col bg-kurogane">
+                <div class="flex items-center justify-between gap-4 mb-4">
+                    <div class="text-xs text-gray-400 bg-gray-950/60 border border-gray-800 rounded-xl p-3 flex-1">
+                        <p class="flex items-start gap-2 flex-wrap"><i data-lucide="info"
+                                class="w-3.5 h-3.5 text-miyabi mt-0.5 shrink-0"></i>
+                            <span>「送付状況」「受取状況」のセルをクリックして編集してください。空欄、または指定の文字（送、喪送、受、喪受）を選択できます。<span class="inline-block w-3 h-3 rounded-sm align-middle mx-1 border border-miyabi/60 bg-miyabi/25"></span>変更されたセルは背景色が変わります。</span>
+                        </p>
+                    </div>
+                    <div class="relative w-56 shrink-0">
+                        <input type="text" id="history-search-input" placeholder="検索..." autocomplete="off"
+                            class="w-full bg-gray-900 border border-gray-800 text-xs px-3 py-2 pl-8 rounded-lg text-gray-200 placeholder-gray-500 focus:outline-none focus:border-miyabi transition-all">
+                        <i data-lucide="search" class="w-4 h-4 text-gray-500 absolute left-2.5 top-2.5"></i>
+                    </div>
+                </div>
+                <!-- Tabulator Table Container -->
+                <div id="history-edit-table"
+                    class="flex-1 bg-gray-900 rounded-lg border border-gray-700 overflow-hidden"></div>
+            </div>
+
+            <!-- Modal Footer -->
+            <div class="px-6 py-4 border-t border-gray-800 flex justify-between items-center gap-3 bg-gray-900/50">
+                <button id="btn-history-import"
+                    class="flex items-center gap-2 px-5 py-2.5 bg-emerald-950/50 hover:bg-emerald-900/60 text-emerald-300 hover:text-emerald-200 font-bold rounded-xl transition-all duration-300 text-sm active:scale-95 shadow-lg shadow-black/20 border border-emerald-800/60"
+                    title="Excelなどの表から送受履歴を貼り付けて取り込む">
+                    <i data-lucide="clipboard-paste" class="w-4 h-4 text-emerald-400"></i> 送受履歴取り込み
+                </button>
+                <div class="flex items-center gap-3">
+                    <button id="btn-history-edit-cancel"
+                        class="px-5 py-2 text-sm text-gray-400 hover:text-white transition-all font-medium rounded-lg hover:bg-gray-800">キャンセル</button>
+                    <button id="btn-history-export-csv"
+                        class="flex items-center gap-2 px-6 py-2.5 bg-gray-800 hover:bg-gray-700 text-white font-bold rounded-xl transition-all duration-300 text-sm active:scale-95 shadow-lg shadow-black/20 border border-gray-700">
+                        <i data-lucide="file-text" class="w-4 h-4 text-sky-400"></i> CSVエクスポート
+                    </button>
+                    <button id="btn-history-export-excel"
+                        class="flex items-center gap-2 px-6 py-2.5 bg-gray-800 hover:bg-gray-700 text-white font-bold rounded-xl transition-all duration-300 text-sm active:scale-95 shadow-lg shadow-black/20 border border-gray-700"
+                        title="開いているExcelファイル内に新しいシートとして追加保存する">
+                        <i data-lucide="file-spreadsheet" class="w-4 h-4 text-green-500"></i> シートとして追加
+                    </button>
+                    <button id="btn-history-edit-save"
+                        class="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-miyabi to-amber-500 hover:from-amber-500 hover:to-miyabi text-gray-950 font-bold rounded-xl transition-all duration-300 text-sm active:scale-95 shadow-lg shadow-miyabi/20">
+                        <i data-lucide="save" class="w-4 h-4"></i> 変更を保存
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- CSV Import & Column Mapping Modal -->
+    <div id="csv-import-modal"
+        class="fixed inset-0 z-[65] flex items-center justify-center bg-black/85 backdrop-blur-md opacity-0 pointer-events-none transition-opacity duration-300">
+        <div
+            class="modal-inner bg-gray-900 border border-gray-700 rounded-2xl overflow-hidden w-[92vw] h-[88vh] shadow-2xl flex flex-col transform scale-95 transition-transform duration-300">
+            <!-- Modal Header -->
+            <div
+                class="px-6 py-4 border-b border-gray-800 flex justify-between items-center bg-gradient-to-r from-gray-900 via-gray-850 to-gray-800">
+                <div class="flex items-center gap-3">
+                    <h3 class="text-base font-bold text-white flex items-center gap-2">
+                        <i data-lucide="file-up" class="w-5 h-5 text-sky-400"></i> CSVインポート設定
+                    </h3>
+                    <span id="csv-import-file-badge" class="text-xs px-2.5 py-0.5 rounded-full bg-sky-950/80 text-sky-300 border border-sky-800/60 font-mono">
+                        ファイル未選択
+                    </span>
+                    <span id="csv-import-row-badge" class="text-xs px-2.5 py-0.5 rounded-full bg-gray-800 text-gray-300 border border-gray-700 font-mono">
+                        0行
+                    </span>
+                </div>
+                <button id="btn-csv-import-close"
+                    class="text-gray-400 hover:text-white transition-all active:scale-90">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- Modal Subheader / Instructions & Options -->
+            <div class="px-6 py-3 border-b border-gray-800 bg-gray-950/60 flex flex-wrap items-center justify-between gap-4">
+                <div class="flex items-center gap-4 flex-wrap text-xs text-gray-300">
+                    <label class="flex items-center gap-2 cursor-pointer select-none">
+                        <input type="checkbox" id="chk-csv-has-header" checked
+                            class="rounded border-gray-700 text-sky-500 focus:ring-sky-500 bg-gray-900 w-4 h-4 cursor-pointer">
+                        <span>1行目をヘッダーとしてスキップする</span>
+                    </label>
+                    <span class="text-gray-700">|</span>
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-gray-400">未指定時の敬称:</span>
+                        <select id="select-csv-default-honorific"
+                            class="bg-gray-900 border border-gray-700 text-xs px-2 py-1 rounded text-gray-200 focus:outline-none focus:border-sky-400">
+                            <option value="様" selected>様</option>
+                            <option value="御中">御中</option>
+                            <option value="殿">殿</option>
+                            <option value="先生">先生</option>
+                            <option value="">（空欄）</option>
+                        </select>
+                    </div>
+                    <span class="text-gray-700">|</span>
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-gray-400">印刷指定:</span>
+                        <select id="select-csv-default-print-target"
+                            class="bg-gray-900 border border-gray-700 text-xs px-2 py-1 rounded text-gray-200 focus:outline-none focus:border-sky-400">
+                            <option value="○" selected>印刷する (○)</option>
+                            <option value="">指定なし</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="text-xs text-gray-400 flex items-center gap-1.5">
+                    <i data-lucide="info" class="w-3.5 h-3.5 text-sky-400 shrink-0"></i>
+                    各列のセレクトボックスで住所録の項目（氏名、フリガナ、住所1など）を選択してください。
+                </div>
+            </div>
+
+            <!-- Modal Body: CSV Table Preview & Mapping Container -->
+            <div class="flex-1 p-4 overflow-hidden flex flex-col bg-kurogane">
+                <div class="flex-1 overflow-auto rounded-lg border border-gray-700 bg-gray-950/40">
+                    <table id="csv-preview-table" class="w-full text-xs text-left border-collapse whitespace-nowrap">
+                        <thead id="csv-preview-thead" class="sticky top-0 z-10 bg-gray-900 shadow-md">
+                            <!-- Injected dynamically: Column Mapping Selects & Header Titles -->
+                        </thead>
+                        <tbody id="csv-preview-tbody" class="divide-y divide-gray-800 text-gray-300">
+                            <!-- Injected dynamically: Preview Rows -->
+                        </tbody>
+                    </table>
+                </div>
+                <div class="mt-2 text-[11px] text-gray-500 flex justify-between items-center px-1">
+                    <span>プレビュー表示: 先頭最大10行（インポート実行時は全データが住所録に追加されます）</span>
+                    <span id="csv-mapped-summary" class="text-sky-400 font-medium">マッピング状況: 氏名未設定</span>
+                </div>
+            </div>
+
+            <!-- Modal Footer -->
+            <div class="px-6 py-3.5 border-t border-gray-800 flex justify-between items-center bg-gray-900/50">
+                <div class="text-xs text-gray-400">
+                    インポート対象件数: <span id="csv-target-count" class="font-bold text-white text-sm">0</span> 件
+                </div>
+                <div class="flex items-center gap-3">
+                    <button id="btn-csv-import-cancel"
+                        class="px-5 py-2 text-sm text-gray-400 hover:text-white transition-all font-medium rounded-lg hover:bg-gray-800">
+                        キャンセル
+                    </button>
+                    <button id="btn-csv-import-submit"
+                        class="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-sky-600 to-cyan-500 hover:from-cyan-500 hover:to-sky-600 text-white font-bold rounded-xl transition-all duration-300 text-sm active:scale-95 shadow-lg shadow-sky-950/40">
+                        <i data-lucide="download" class="w-4 h-4"></i> インポート開始
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- History Import Paste & Column Mapping Modal -->
+    <div id="history-import-modal"
+        class="fixed inset-0 z-[70] flex items-center justify-center bg-black/85 backdrop-blur-md opacity-0 pointer-events-none transition-opacity duration-300">
+        <div
+            class="modal-inner bg-gray-900 border border-gray-700 rounded-2xl overflow-hidden w-[92vw] h-[88vh] shadow-2xl flex flex-col transform scale-95 transition-transform duration-300">
+            <!-- Modal Header -->
+            <div
+                class="px-6 py-4 border-b border-gray-800 flex justify-between items-center bg-gradient-to-r from-gray-900 via-gray-850 to-gray-800">
+                <div class="flex items-center gap-3">
+                    <h3 class="text-base font-bold text-white flex items-center gap-2">
+                        <i data-lucide="clipboard-paste" class="w-5 h-5 text-emerald-400"></i> 送受履歴取り込み
+                    </h3>
+                    <span id="history-import-row-badge"
+                        class="text-xs px-2.5 py-0.5 rounded-full bg-gray-800 text-gray-300 border border-gray-700 font-mono">
+                        0行
+                    </span>
+                </div>
+                <button id="btn-history-import-close"
+                    class="text-gray-400 hover:text-white transition-all active:scale-90">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- Modal Subheader / Options Bar -->
+            <div class="px-6 py-3 border-b border-gray-800 bg-gray-950/60 flex flex-wrap items-center justify-between gap-4">
+                <div class="flex items-center gap-3 flex-wrap text-xs text-gray-300">
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-gray-400">ヘッダー行:</span>
+                        <select id="select-history-import-header-rows"
+                            class="bg-gray-900 border border-gray-700 text-xs px-2 py-1 rounded text-gray-200 focus:outline-none focus:border-emerald-400 cursor-pointer">
+                            <option value="0">ヘッダーなし</option>
+                            <option value="1" selected>1行目をヘッダーとしてスキップ</option>
+                            <option value="2">先頭2行をヘッダーとしてスキップ</option>
+                        </select>
+                    </div>
+                    <span class="text-gray-700">|</span>
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-gray-400">マッピング候補の年度を追加:</span>
+                        <input type="number" id="input-history-import-add-year" min="1990" max="2099" placeholder="例: 2023"
+                            class="w-24 bg-gray-900 border border-gray-700 text-xs px-2 py-1 rounded text-gray-200 placeholder-gray-600 focus:outline-none focus:border-emerald-400">
+                        <button type="button" id="btn-history-import-add-year"
+                            class="px-2.5 py-1 bg-gray-800 hover:bg-gray-700 text-emerald-300 border border-gray-700 hover:border-emerald-700 rounded text-xs font-medium transition-all">
+                            年度追加
+                        </button>
+                    </div>
+                    <button type="button" id="btn-history-import-clear"
+                        class="hidden flex items-center gap-1 px-2.5 py-1 bg-gray-800 hover:bg-red-950/60 text-gray-300 hover:text-red-300 border border-gray-700 hover:border-red-800/60 rounded text-xs font-medium transition-all">
+                        <i data-lucide="eraser" class="w-3.5 h-3.5"></i> 貼り付けクリア
+                    </button>
+                </div>
+
+                <div class="text-xs text-gray-400 flex items-center gap-1.5">
+                    <i data-lucide="info" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i>
+                    各列で「氏名」「住所」と「20XX年 送付状況 / 受取状況」を割り当ててください。
+                </div>
+            </div>
+
+            <!-- Modal Body -->
+            <div class="flex-1 p-4 overflow-hidden flex flex-col bg-kurogane">
+                <!-- Paste Zone -->
+                <div id="history-import-paste-zone" class="flex-1 flex flex-col gap-3 overflow-hidden">
+                    <div class="bg-gray-950/60 border border-gray-800 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+                        <div class="text-xs text-gray-300 space-y-1">
+                            <p class="font-semibold text-emerald-300 flex items-center gap-1.5">
+                                <i data-lucide="table" class="w-4 h-4"></i> Excelやスプレッドシートの表をコピーして下の欄に貼り付け（Ctrl+V）してください
+                            </p>
+                            <p class="text-[11px] text-gray-400">
+                                タブ区切り（Excel直接コピー）およびCSV形式に対応しています。貼り付けると自動で列マッピング用のグリッドが表示されます。
+                            </p>
+                        </div>
+                        <button type="button" id="btn-history-import-clipboard"
+                            class="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-950/60 hover:bg-emerald-900/60 text-emerald-300 hover:text-emerald-200 border border-emerald-700/60 rounded-lg text-xs font-bold transition-all active:scale-95 shrink-0">
+                            <i data-lucide="clipboard-check" class="w-4 h-4"></i> クリップボードから貼り付け
+                        </button>
+                    </div>
+                    <textarea id="history-import-paste-input"
+                        class="flex-1 w-full bg-gray-950/70 border border-gray-700 rounded-lg p-4 text-xs font-mono text-gray-200 placeholder-gray-600 focus:outline-none focus:border-emerald-500 resize-none leading-relaxed"
+                        placeholder="ここにExcelからコピーした表を貼り付けてください（Ctrl+V）&#10;&#10;例:&#10;氏名&#9;住所&#9;2025年_送付状況&#9;2025年_受取状況&#10;山田 太郎&#9;東京都千代田区1-1&#9;送&#9;受&#10;佐藤 花子&#9;大阪府大阪市北区2-2&#9;喪送&#9;喪受"></textarea>
+                </div>
+
+                <!-- Grid Mapping Zone -->
+                <div id="history-import-grid-zone" class="hidden flex-1 overflow-hidden flex flex-col">
+                    <!-- Status Value Mapping Panel -->
+                    <div id="history-import-value-mapping-panel"
+                        class="hidden mb-3 p-3 rounded-lg border border-gray-700 bg-gray-950/70 max-h-40 overflow-y-auto flex flex-col gap-2 shrink-0">
+                        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <span class="font-bold text-emerald-300 flex items-center gap-1.5">
+                                <i data-lucide="git-compare" class="w-3.5 h-3.5"></i> 送付状況・受取状況の値マッピング
+                            </span>
+                            <span class="text-[11px] text-gray-400">
+                                「送」「喪送」「受」「喪受」以外の値は反映されません（対象外の値は「反映しない」を選択してください）。
+                            </span>
+                        </div>
+                        <div id="history-import-value-mapping-body" class="flex flex-col gap-2">
+                            <!-- Injected dynamically -->
+                        </div>
+                    </div>
+                    <div class="flex-1 overflow-auto rounded-lg border border-gray-700 bg-gray-950/40">
+                        <table id="history-import-preview-table" class="w-full text-xs text-left border-collapse whitespace-nowrap">
+                            <thead id="history-import-preview-thead" class="sticky top-0 z-10 bg-gray-900 shadow-md">
+                                <!-- Injected dynamically -->
+                            </thead>
+                            <tbody id="history-import-preview-tbody" class="divide-y divide-gray-800 text-gray-300">
+                                <!-- Injected dynamically -->
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="mt-2 text-[11px] text-gray-500 flex justify-between items-center px-1 gap-4">
+                        <span>プレビュー表示: 先頭最大100行（取り込み実行時は全行が照合されます）</span>
+                        <span id="history-import-mapped-summary" class="text-emerald-400 font-medium truncate">マッピング状況: 未割り当て</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Modal Footer -->
+            <div class="px-6 py-3.5 border-t border-gray-800 flex justify-between items-center bg-gray-900/50">
+                <div class="text-xs text-gray-400">
+                    取り込み対象件数: <span id="history-import-target-count" class="font-bold text-white text-sm">0</span> 件
+                </div>
+                <div class="flex items-center gap-3">
+                    <button id="btn-history-import-cancel"
+                        class="px-5 py-2 text-sm text-gray-400 hover:text-white transition-all font-medium rounded-lg hover:bg-gray-800">
+                        キャンセル
+                    </button>
+                    <button id="btn-history-import-submit" disabled
+                        class="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-teal-500 hover:to-emerald-600 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold rounded-xl transition-all duration-300 text-sm active:scale-95 shadow-lg shadow-emerald-950/40">
+                        <i data-lucide="arrow-down-to-line" class="w-4 h-4"></i> 取り込み開始
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- History Import Unmatched Records Confirmation Modal -->
+    <div id="history-import-unmatched-modal"
+        class="fixed inset-0 z-[75] flex items-center justify-center bg-black/85 backdrop-blur-md opacity-0 pointer-events-none transition-opacity duration-300">
+        <div
+            class="modal-inner bg-gray-900 border border-amber-700/60 rounded-2xl overflow-hidden w-[880px] max-w-[94vw] max-h-[82vh] shadow-2xl flex flex-col transform scale-95 transition-transform duration-300">
+            <!-- Modal Header -->
+            <div class="px-6 py-4 border-b border-gray-800 flex justify-between items-center bg-gradient-to-r from-gray-900 to-gray-800">
+                <h3 class="text-base font-bold text-white flex items-center gap-2">
+                    <i data-lucide="alert-triangle" class="w-5 h-5 text-amber-400"></i> マッチしなかったレコードがあります
+                </h3>
+                <button id="btn-history-unmatched-close"
+                    class="text-gray-400 hover:text-white transition-all active:scale-90">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- Modal Body -->
+            <div class="p-6 overflow-hidden flex flex-col gap-4 bg-kurogane">
+                <p id="history-import-unmatched-summary" class="text-sm text-gray-200 leading-relaxed"></p>
+                <div id="history-import-unmatched-nameonly-bar"
+                    class="hidden flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border border-emerald-800/60 bg-emerald-950/30 text-xs">
+                    <span id="history-import-unmatched-nameonly-text" class="text-emerald-200 leading-relaxed"></span>
+                    <button type="button" id="btn-history-unmatched-toggle-all"
+                        class="px-3 py-1.5 rounded-lg bg-emerald-900/50 hover:bg-emerald-800/70 text-emerald-200 border border-emerald-700/60 font-semibold transition-all shrink-0">
+                        氏名一致をすべて選択
+                    </button>
+                </div>
+                <div class="max-h-[45vh] overflow-auto rounded-lg border border-gray-800 bg-gray-950/50">
+                    <table class="w-full text-xs text-left border-collapse">
+                        <thead class="sticky top-0 bg-gray-900 text-gray-400 border-b border-gray-800">
+                            <tr>
+                                <th class="p-2.5 w-14 text-center">取込</th>
+                                <th class="p-2.5 w-14 text-center">行</th>
+                                <th class="p-2.5 w-36">氏名</th>
+                                <th class="p-2.5 w-52">貼り付け住所</th>
+                                <th class="p-2.5">理由 / 氏名1対1一致候補</th>
+                            </tr>
+                        </thead>
+                        <tbody id="history-import-unmatched-tbody" class="divide-y divide-gray-800/80 text-gray-300">
+                            <!-- Injected dynamically -->
+                        </tbody>
+                    </table>
+                </div>
+                <p class="text-xs text-gray-400 flex items-start gap-2 bg-gray-950/60 border border-gray-800 rounded-xl p-3">
+                    <i data-lucide="info" class="w-4 h-4 text-amber-400 shrink-0 mt-0.5"></i>
+                    <span>「取込」にチェックを入れたレコードは未マッチ無視の対象から除外され、氏名で1対1一致した宛名へ取り込まれます（Excelへの保存は「変更を保存」押下時に行われます）。</span>
+                </p>
+            </div>
+
+            <!-- Modal Footer -->
+            <div class="px-6 py-4 border-t border-gray-800 flex justify-end gap-3 bg-gray-900/50">
+                <button id="btn-history-unmatched-cancel"
+                    class="px-5 py-2 text-sm text-gray-300 hover:text-white transition-all font-medium rounded-lg hover:bg-gray-800 border border-gray-700">
+                    キャンセル（グリッドに戻る）
+                </button>
+                <button id="btn-history-unmatched-apply"
+                    class="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-amber-500 to-miyabi hover:from-miyabi hover:to-amber-500 disabled:opacity-40 disabled:cursor-not-allowed text-gray-950 font-bold rounded-xl transition-all duration-300 text-sm active:scale-95 shadow-lg shadow-amber-950/30">
+                    <i data-lucide="check" class="w-4 h-4"></i> <span id="history-unmatched-apply-label">未マッチを無視して反映</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Name Duplicate Check Result Modal -->
+    <div id="namecheck-modal"
+        class="fixed inset-0 z-[75] flex items-center justify-center bg-black/85 backdrop-blur-md opacity-0 pointer-events-none transition-opacity duration-300">
+        <div
+            class="modal-inner bg-gray-900 border border-gray-700 rounded-2xl overflow-hidden w-[1040px] max-w-[95vw] max-h-[86vh] shadow-2xl flex flex-col transform scale-95 transition-transform duration-300">
+            <!-- Modal Header -->
+            <div
+                class="px-6 py-4 border-b border-gray-800 flex justify-between items-center bg-gradient-to-r from-gray-900 via-gray-850 to-gray-800">
+                <div class="flex items-center gap-3 flex-wrap">
+                    <h3 class="text-base font-bold text-white flex items-center gap-2">
+                        <i data-lucide="users" class="w-5 h-5 text-fuchsia-400"></i> 宛名チェック結果（重複・同姓同名候補）
+                    </h3>
+                    <span id="namecheck-total-badge"
+                        class="text-xs px-2.5 py-0.5 rounded-full bg-fuchsia-950/80 text-fuchsia-300 border border-fuchsia-800/60 font-mono">
+                        0グループ (0件)
+                    </span>
+                </div>
+                <button id="btn-namecheck-close"
+                    class="text-gray-400 hover:text-white transition-all active:scale-90">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- Modal Subheader / Filter & Legend Bar -->
+            <div class="px-6 py-3 border-b border-gray-800 bg-gray-950/70 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-2 flex-wrap" id="namecheck-filter-buttons">
+                    <button type="button" data-filter="all"
+                        class="namecheck-filter-btn px-3 py-1.5 rounded-lg text-xs font-bold border transition-all bg-fuchsia-950/70 text-fuchsia-200 border-fuchsia-700/70">
+                        すべて <span id="namecheck-count-all" class="ml-1 font-mono opacity-90">0</span>
+                    </button>
+                    <button type="button" data-filter="exact_addr"
+                        class="namecheck-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all bg-gray-900 text-gray-300 border-gray-700 hover:border-red-700/60 hover:text-red-200">
+                        <span class="inline-block w-2 h-2 rounded-full bg-red-500 mr-1"></span>二重登録の可能性大 <span id="namecheck-count-exact" class="ml-1 font-mono opacity-90">0</span>
+                    </button>
+                    <button type="button" data-filter="same_name"
+                        class="namecheck-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all bg-gray-900 text-gray-300 border-gray-700 hover:border-amber-700/60 hover:text-amber-200">
+                        <span class="inline-block w-2 h-2 rounded-full bg-amber-400 mr-1"></span>同姓同名または転居 <span id="namecheck-count-samename" class="ml-1 font-mono opacity-90">0</span>
+                    </button>
+                    <button type="button" data-filter="kana_only"
+                        class="namecheck-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all bg-gray-900 text-gray-300 border-gray-700 hover:border-sky-700/60 hover:text-sky-200">
+                        <span class="inline-block w-2 h-2 rounded-full bg-sky-400 mr-1"></span>同音異字（フリガナ一致） <span id="namecheck-count-kana" class="ml-1 font-mono opacity-90">0</span>
+                    </button>
+                </div>
+                <div class="text-[11px] text-gray-400 flex items-center gap-1.5">
+                    <i data-lucide="info" class="w-3.5 h-3.5 text-fuchsia-400 shrink-0"></i>
+                    <span>住所や連名を見比べて二重登録か同姓同名（別人）かを確認できます。「表で表示」で該当行へ移動します。</span>
+                </div>
+            </div>
+
+            <!-- Modal Body: Group Cards List -->
+            <div id="namecheck-groups-container" class="flex-1 p-5 overflow-y-auto space-y-4 bg-kurogane">
+                <!-- Injected dynamically -->
+            </div>
+
+            <!-- Modal Footer -->
+            <div class="px-6 py-3.5 border-t border-gray-800 flex justify-between items-center bg-gray-900/50">
+                <div class="text-xs text-gray-400">
+                    ※空白を除いた「氏名」または「フリガナ」が一致するレコードをグループ化して表示しています。
+                </div>
+                <button id="btn-namecheck-ok"
+                    class="px-6 py-2 bg-gray-800 hover:bg-gray-700 text-white font-bold rounded-xl transition-all text-sm border border-gray-700 active:scale-95">
+                    閉じる
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Backside Print Container (Hidden on screen, visible only when printing backside) -->
+    <div id="print-backside-container" aria-hidden="true"></div>
+
+    <!-- Script imports -->
+    <script src="/static/vendor/tabulator.min.js"></script>
+    <script src="/static/vendor/fabric.min.js"></script>
+    <script src="/static/app.js"></script>
+    <script src="/static/backside.js"></script>
+
+</body>
+
+</html>

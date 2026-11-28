@@ -1,0 +1,539 @@
+/* 縦書きの基本定義 */
+.tate-gaki {
+    writing-mode: vertical-rl;
+    -webkit-writing-mode: vertical-rl;
+    text-orientation: upright;
+    -webkit-text-orientation: upright;
+    letter-spacing: 0.15em;
+    line-height: 1.5;
+}
+
+/* 縦書き内の数字やハイフンを縦書き用に変換するサポート */
+.tate-gaki span.num {
+    text-combine-upright: all;
+    -webkit-text-combine-upright: all;
+}
+
+/* はがきの実寸サイズ定義 (画面プレビュー用と印刷用で共通化するため) */
+.postcard-root {
+    width: 100mm;
+    height: 148mm;
+    background-color: #fdfcf7; /* 和紙風 */
+    color: #111111;
+    position: relative;
+    box-sizing: border-box;
+    overflow: hidden;
+    font-family: 'Shippori Mincho', serif;
+}
+
+/* プレビュー領域の開閉アニメーション */
+#postcard-preview-pane.preview-hidden {
+    width: 0 !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+    margin-left: 0 !important;
+    opacity: 0 !important;
+    overflow: hidden !important;
+    border-left-width: 0 !important;
+}
+
+/* 画面上での縮小表示のためのラッパー */
+#postcard-preview-container {
+    width: 100mm !important;
+    height: 148mm !important;
+    transform: scale(0.7);
+    transform-origin: top center;
+    margin-bottom: -44mm; /* scale(0.7) で生じる余白を相殺 */
+}
+
+/* 郵便番号のレイアウト */
+.zip-digit {
+    display: inline-block;
+    text-align: center;
+    font-family: 'Noto Sans JP', sans-serif;
+    font-weight: 600;
+}
+
+/* Address offset: when addr1+addr2 > 17 chars AND addr2 <= 10 chars,
+   addr2 is offset 3 characters down and right-aligned (top-aligned in tategaki) */
+.recipient-addr-2.address-offset {
+    margin-top: 1em; /* 1文字分下にずらす */
+    align-self: flex-start !important; /* 上寄せ */
+}
+
+/* Tabulator ダークテーマのカスタマイズ */
+.tabulator {
+    background-color: transparent !important;
+    border: none !important;
+    font-size: 13px !important;
+}
+
+.tabulator-header {
+    background-color: #111317 !important;
+    border-bottom: 1px solid #2d3139 !important;
+    color: #9ca3af !important;
+    font-weight: 600 !important;
+}
+
+/* 印刷指定・喪中などのチェックマークを中央に寄せる */
+.tabulator-cell[hoz-align="center"] {
+    display: flex !important;
+    justify-content: center !important;
+    align-items: center !important;
+}
+
+.tabulator-col {
+    background-color: #111317 !important;
+    border-right: 1px solid #1f2937 !important;
+}
+
+.tabulator-col-title {
+    color: #9ca3af !important;
+}
+
+.tabulator-row {
+    background-color: rgb(26, 29, 36) !important;
+    border-bottom: 1px solid #1f2937 !important;
+    color: #e5e7eb !important;
+}
+
+.tabulator-row.tabulator-row-even {
+    background-color: rgb(17, 19, 23) !important;
+}
+
+.tabulator-row:hover {
+    background-color: #322d1e !important;
+}
+
+.tabulator-row.tabulator-selected {
+    background-color: #cca43b !important;
+    color: #1a1d24 !important;
+}
+
+/* 印刷指定: 保留中のスタイル */
+.status-pending {
+    color: #38bdf8; /* 通常時（暗色背景）: スカイブルー */
+}
+
+.tabulator-row.tabulator-selected .status-pending {
+    color: #0f2b5c !important; /* 選択行（黄色背景 #cca43b）: 高コントラストな濃紺色 */
+}
+
+/* Postcard Mockup Decorators */
+.lottery-pattern {
+    background: repeating-linear-gradient(45deg, rgba(197, 48, 48, 0.12) 0, rgba(197, 48, 48, 0.12) 1px, transparent 0, transparent 4px),
+                repeating-linear-gradient(-45deg, rgba(197, 48, 48, 0.12) 0, rgba(197, 48, 48, 0.12) 1px, transparent 0, transparent 4px);
+    border: 1px solid rgba(197, 48, 48, 0.25);
+}
+
+.tabulator-footer {
+    background-color: #111317 !important;
+    border-top: 1px solid #2d3139 !important;
+    color: #9ca3af !important;
+}
+
+/* 推奨住所列のスタイル */
+.tabulator-cell.recommended-addr-col {
+    background-color: rgba(202, 164, 59, 0.05) !important;
+    border-left: 2px solid rgba(202, 164, 59, 0.3) !important;
+}
+
+.tabulator-row.tabulator-selected .tabulator-cell.recommended-addr-col {
+    background-color: transparent !important;
+}
+
+/* 送受履歴変更モーダル: 変更されたセルの背景ハイライト */
+#history-edit-table .tabulator-cell.history-cell-modified {
+    background-color: rgba(204, 164, 59, 0.24) !important;
+    box-shadow: inset 0 0 0 1px rgba(204, 164, 59, 0.55) !important;
+}
+
+/* 入力インプットのスタイル */
+.tabulator-cell input {
+    background-color: #0d0e12 !important;
+    color: #ffffff !important;
+    border: 1px solid #cca43b !important;
+    border-radius: 4px !important;
+    padding: 2px 4px !important;
+}
+
+/* スクロールバーのカスタマイズ */
+::-webkit-scrollbar {
+    width: 16px;
+    height: 16px;
+}
+
+::-webkit-scrollbar-track {
+    background: #111317;
+}
+
+::-webkit-scrollbar-thumb {
+    background-color: #666f7f;
+    border: 2px solid #111317;
+    border-radius: 10px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background-color: #8a94a6;
+}
+
+::-webkit-scrollbar-thumb:active {
+    background-color: #cca43b;
+}
+
+::-webkit-scrollbar-corner {
+    background: #111317;
+}
+
+/* 印刷用スタイル定義（はがき印刷用） */
+@media print {
+    body.printing-postcards, html.printing-postcards {
+        background: #ffffff !important;
+        color: #000000 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        width: auto !important;
+        height: auto !important;
+        display: block !important;
+        overflow: visible !important;
+    }
+    
+    header, main, #settings-modal, #file-select-modal, #print-confirm-modal, #backside-print-confirm-modal, #image-lightbox, .no-print {
+        display: none !important;
+    }
+    
+    body.printing-postcards #print-section {
+        display: none !important;
+    }
+    
+    /* 印刷対象のハガキコンテナ */
+    body.printing-postcards .print-postcard-container {
+        display: block !important;
+    }
+
+    /* 裏面印刷用コンテナ */
+    body.printing-backside, html.printing-backside {
+        background: #ffffff !important;
+        color: #000000 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        width: auto !important;
+        height: auto !important;
+        display: block !important;
+        overflow: visible !important;
+    }
+    body.printing-backside #print-section,
+    body.printing-backside .print-postcard-container {
+        display: none !important;
+    }
+    body.printing-backside #print-backside-container {
+        display: block !important;
+        margin: 0 !important;
+        padding: 0 !important;
+    }
+    .print-backside-page {
+        position: relative !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        overflow: hidden !important;
+        background-color: #ffffff !important;
+        page-break-after: always !important;
+        break-after: page !important;
+        box-sizing: border-box !important;
+    }
+    .print-backside-page:last-child {
+        page-break-after: auto !important;
+        break-after: auto !important;
+    }
+    .print-backside-page.portrait {
+        width: 100mm !important;
+        height: 148mm !important;
+    }
+    .print-backside-page.landscape {
+        width: 148mm !important;
+        height: 100mm !important;
+    }
+    .print-backside-page img {
+        display: block !important;
+        width: 100% !important;
+        height: 100% !important;
+        object-fit: fill !important;
+    }
+    
+    .print-page {
+        width: 100mm !important;
+        height: 148mm !important;
+        position: relative !important;
+        page-break-after: always !important;
+        break-after: page !important;
+        box-sizing: border-box !important;
+        overflow: hidden !important;
+        background-color: #ffffff !important;
+        margin: 0 !important;
+    }
+
+    /* ========== 印刷時の宛名レイアウトを画面プレビューと一致させる ========== */
+    /* 縦書きの文字組みを画面と同じ条件に固定（ブラウザ既定の差異を排除） */
+    .print-page .tate-gaki {
+        writing-mode: vertical-rl !important;
+        -webkit-writing-mode: vertical-rl !important;
+        text-orientation: upright !important;
+        -webkit-text-orientation: upright !important;
+        letter-spacing: 0.15em !important;
+        line-height: 1.5 !important;
+        /* mm 指定のフォントサイズ/マージンを CSS ピクセルに換算させるため、
+           印刷時に座標系を 1mm ≈ 3.7795px に揃える（96dpi） */
+        font-size-adjust: none !important;
+    }
+
+    /* 宛先の住所コンテナ：画面プレビューと同じく flex-row-reverse で右から左へ並べる */
+    .print-page > div.absolute.leading-relaxed.flex {
+        flex-direction: row-reverse !important;
+        align-items: flex-start !important;
+    }
+
+    /* 住所1の行間を画面と完全一致させる */
+    .print-page .recipient-addr-1 {
+        font-size: 5.0mm !important;
+        font-weight: 500 !important;
+        margin-top: 0 !important;
+        margin-bottom: 0 !important;
+        padding: 0 !important;
+    }
+
+    /* 住所2の行間（マンション名などの2行目）の位置を画面と一致させる */
+    .print-page .recipient-addr-2 {
+        font-size: 5.0mm !important;
+        font-weight: 500 !important;
+        margin-top: 0 !important;
+        margin-bottom: 0 !important;
+        padding: 0 !important;
+        align-self: flex-end !important; /* 住所2を下寄せ（右寄せ）に配置 */
+    }
+
+    /* 住所2オフセット: addr1+addr2>17文字 かつ addr2<=10文字 の時、3文字下・右寄せ */
+    .print-page .recipient-addr-2.address-offset {
+        margin-top: 1em !important;
+        align-self: flex-start !important; /* 上寄せ */
+    }
+
+    /* 宛先の氏名カラムも画面と同じサイズ感を維持 */
+    /* font-sizeはJSで動的に設定されるため、インラインスタイルを優先 */
+    .print-page .recipient-name-col {
+        line-height: 1.2;
+    }
+    .print-page .recipient-honorific {
+        line-height: 1.2;
+    }
+
+    /* 郵便番号の絶対配置が mm 単位で画面と一致するよう、
+       span.zip-digit の box-sizing を明示 */
+    .print-page .zip-digit {
+        box-sizing: border-box !important;
+    }
+
+    /* 差出人住所・氏名も画面と同じ mm 指定フォントサイズで揃える */
+    .print-page .sender-addr {
+        font-size: 4.2mm !important;
+        line-height: 1.3 !important;
+    }
+    .print-page .sender-addr-2-indent {
+        /* 差出人住所2行目の字下げ */
+        margin-top: 1.5em !important;
+        padding-left: 0 !important;
+        font-size: 4.2mm !important;
+        line-height: 1.3 !important;
+    }
+    .print-page .sender-name {
+        font-size: 4.8mm !important;
+        font-weight: 700 !important;
+        line-height: 1.3 !important;
+    }
+
+    /* 住所録一覧印刷用スタイル */
+    html, body {
+        background: #ffffff !important;
+        color: #000000 !important;
+        font-family: "BIZ UDPGothic", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", sans-serif !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        width: 100% !important;
+        min-width: 100% !important;
+        max-width: none !important;
+        height: auto !important;
+        min-height: 0 !important;
+        overflow: visible !important;
+        font-size: 8pt !important;
+    }
+    body > *:not(#print-section):not(.print-postcard-container):not(#print-backside-container) {
+        display: none !important;
+    }
+    #print-section {
+        display: block !important;
+        position: static !important;
+        width: 100% !important;
+        min-width: 100% !important;
+        max-width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        color: #000000 !important;
+        background: #ffffff !important;
+        visibility: visible !important;
+        box-sizing: border-box !important;
+    }
+    #print-section * {
+        visibility: visible !important;
+        box-sizing: border-box !important;
+    }
+    .print-header {
+        font-size: 11pt;
+        font-weight: bold;
+        margin-bottom: 6px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        border-bottom: 1.5px solid #222;
+        padding-bottom: 4px;
+        width: 100% !important;
+    }
+    .print-table {
+        width: 100% !important;
+        border-collapse: collapse;
+        font-size: 8pt;
+        line-height: 1.3;
+        table-layout: fixed;
+    }
+    .print-table th, .print-table td {
+        border: 0.5pt solid #555 !important;
+        padding: 3px 4px;
+        text-align: left;
+        color: #000000 !important;
+        word-break: break-all;
+        overflow-wrap: anywhere;
+        vertical-align: middle;
+    }
+    .print-table th {
+        background-color: #f2f2f2 !important;
+        font-weight: bold;
+        font-size: 8pt;
+        text-align: center;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+    /* 偶数行を薄いグレー背景にして行の視認性を向上（ゼブラストライプ） */
+    .print-table tbody tr:nth-child(even) {
+        background-color: #f5f5f5 !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+    .print-table tbody tr:nth-child(even) td {
+        background-color: #f5f5f5 !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+    thead {
+        display: table-header-group; /* 改ページ時にヘッダーを繰り返し表示 */
+    }
+    tr {
+        page-break-inside: avoid;
+    }
+    
+    /* 印刷時の特定の列のスタイル */
+    .print-col-center {
+        text-align: center !important;
+    }
+    .print-col-nowrap {
+        white-space: nowrap !important;
+        overflow: hidden !important;
+    }
+}
+
+/* 印刷用一時表示エリア（通常画面では非表示） */
+.print-postcard-container {
+    display: none;
+}
+
+/* Postcard Calligraphy Styling — font is controlled via --postcard-font CSS variable */
+:root {
+    --postcard-font: 'HG行書体', 'HGGyoshotai', 'HG正楷書体-PRO', 'EPSON 行書体Ｍ', 'EPSON 正楷書体Ｍ', 'Noto Serif JP', serif;
+    --postcard-font-weight: 500;
+}
+
+.recipient-addr-1 {
+    font-family: var(--postcard-font) !important;
+    font-size: 5.0mm !important; /* Slightly smaller */
+    font-weight: var(--postcard-font-weight) !important;
+    color: #111111;
+    display: block;
+}
+
+.recipient-addr-2 {
+    font-family: var(--postcard-font) !important;
+    font-size: 5.0mm !important; /* Slightly smaller */
+    font-weight: var(--postcard-font-weight) !important;
+    color: #111111;
+    display: block;
+    align-self: end; /* 住所2を下寄せ（右寄せ）に配置 */
+}
+
+.recipient-name-col {
+    font-family: var(--postcard-font) !important;
+    font-size: 10.5mm; /* デフォルト値。長い名前の場合はJSで動的に縮小 */
+    font-weight: var(--postcard-font-weight) !important;
+    color: #000000;
+}
+
+.recipient-honorific {
+    font-family: var(--postcard-font) !important;
+    font-size: 10.5mm; /* デフォルト値。長い名前の場合はJSで動的に縮小 */
+    font-weight: var(--postcard-font-weight) !important;
+    color: #000000;
+}
+
+.sender-addr {
+    font-family: var(--postcard-font) !important;
+    font-size: 4.2mm !important;
+    font-weight: var(--postcard-font-weight) !important;
+    color: #111111;
+    line-height: 1.3;
+}
+
+.sender-name {
+    font-family: var(--postcard-font) !important;
+    font-size: 4.8mm !important;
+    font-weight: 700 !important;
+    color: #000000;
+    line-height: 1.3;
+}
+
+/* 差出人住所2行目の字下げ（縦書きでは上マージンで下方向にずらす） */
+.sender-addr-2-indent {
+    margin-top: 1.5em;
+}
+/* 住所録一覧印刷用スタイル */
+#print-section,
+#print-backside-container {
+    display: none;
+}
+
+/* ── スプラッシュ画面 ────────────────────────── */
+.splash-overlay {
+    opacity: 1;
+    visibility: visible;
+    transition: opacity 0.5s cubic-bezier(0.4, 0, 0.2, 1), visibility 0.5s ease;
+}
+
+.splash-overlay.splash-hidden {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+}
+
+.splash-overlay.splash-hidden .splash-card {
+    transform: scale(0.96);
+    transition: transform 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.splash-card {
+    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.85), 0 0 30px rgba(204, 164, 59, 0.15);
+}
