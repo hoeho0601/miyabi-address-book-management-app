@@ -1567,11 +1567,20 @@ function updateStats() {
     }
     const displayedCount = displayedContacts.length;
 
+    const modeRadio = document.querySelector('input[name="operation-mode"]:checked');
+    const mode = modeRadio ? modeRadio.value : "nenga";
+
     const targetCount = displayedContacts.filter(c => {
         const isTarget = isTrueValue(c.print_target);
-        const isAlreadySent = c.send_status === "送";
-        const isMourningReceived = c.receive_status === "喪受";
-        return isTarget && !isAlreadySent && !isMourningReceived;
+        const isStopped = c.stop_sending === "停止";
+        if (mode === "nenga") {
+            const isAlreadySent = c.send_status === "送";
+            const isMourningReceived = c.receive_status === "喪受";
+            return isTarget && !isStopped && !isAlreadySent && !isMourningReceived;
+        } else {
+            const isAlreadySentMourning = c.send_status === "喪送";
+            return isTarget && !isStopped && !isAlreadySentMourning;
+        }
     }).length;
 
     const totalEl = document.getElementById("stat-total");
@@ -4574,6 +4583,7 @@ function setupEventListeners() {
             radio.addEventListener('change', (e) => {
                 if (e.target.checked) {
                     updateModeLabel(e.target.value);
+                    updateStats();
                 }
             });
         });
