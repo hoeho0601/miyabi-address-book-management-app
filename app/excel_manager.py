@@ -421,8 +421,25 @@ def _load_contacts_impl(target_year: int, file_path: str = None) -> dict:
             "notes": "備考"
         }
 
-        has_split_name = ("氏" in col_indices) or ("名" in col_indices)
-        has_split_kana = ("フリガナ（氏）" in col_indices) or ("フリガナ（名）" in col_indices)
+        # ヘッダ名の揺らぎ（空白・全半角括弧など）も吸収して列を特定する
+        def _find_col(candidates):
+            for cand in candidates:
+                if cand in col_indices:
+                    return col_indices[cand]
+            # 空白除去した比較でフォールバック
+            norm_map = {re.sub(r"[\s\u3000]+", "", h): idx for h, idx in col_indices.items()}
+            for cand in candidates:
+                nc = re.sub(r"[\s\u3000]+", "", cand)
+                if nc in norm_map:
+                    return norm_map[nc]
+            return None
+
+        ln_idx = _find_col(["氏", "姓"])
+        fn_idx = _find_col(["名"])
+        legacy_name_idx = _find_col(["氏名", "お名前", "名前", "宛名"])
+        lk_idx = _find_col(["フリガナ（氏）", "フリガナ(氏)", "フリガナ（姓）", "フリガナ(姓)", "氏フリガナ", "セイ"])
+        fk_idx = _find_col(["フリガナ（名）", "フリガナ(名)", "名フリガナ", "メイ"])
+        legacy_kana_idx = _find_col(["フリガナ", "ふりがな", "カナ", "かな"])
 
         for r in range(2, ws.max_row + 1):
             row_cells = [ws.cell(row=r, column=c).value for c in range(1, ws.max_column + 1)]
@@ -433,26 +450,18 @@ def _load_contacts_impl(target_year: int, file_path: str = None) -> dict:
             mgmt_id = mgmt_id_map.get(r, r)
             contact = {"id": mgmt_id}
 
-            # 氏・名（新形式優先、旧形式「氏名」は空白で自動分割）
-            if has_split_name:
-                ln_idx = col_indices.get("氏")
-                fn_idx = col_indices.get("名")
-                last_name = str(ws.cell(row=r, column=ln_idx).value).strip() if ln_idx and ws.cell(row=r, column=ln_idx).value is not None else ""
-                first_name = str(ws.cell(row=r, column=fn_idx).value).strip() if fn_idx and ws.cell(row=r, column=fn_idx).value is not None else ""
-            else:
-                name_idx = col_indices.get("氏名")
-                raw_name = ws.cell(row=r, column=name_idx).value if name_idx else None
+            # 氏・名（新形式優先、行単位で空なら旧形式「氏名」から空白分割して補完）
+            last_name = str(ws.cell(row=r, column=ln_idx).value).strip() if ln_idx and ws.cell(row=r, column=ln_idx).value is not None else ""
+            first_name = str(ws.cell(row=r, column=fn_idx).value).strip() if fn_idx and ws.cell(row=r, column=fn_idx).value is not None else ""
+            if not last_name and not first_name and legacy_name_idx:
+                raw_name = ws.cell(row=r, column=legacy_name_idx).value
                 last_name, first_name = _split_name_or_kana(raw_name)
 
-            # フリガナ（氏）・フリガナ（名）（新形式優先、旧形式「フリガナ」は空白で自動分割）
-            if has_split_kana:
-                lk_idx = col_indices.get("フリガナ（氏）")
-                fk_idx = col_indices.get("フリガナ（名）")
-                last_name_kana = str(ws.cell(row=r, column=lk_idx).value).strip() if lk_idx and ws.cell(row=r, column=lk_idx).value is not None else ""
-                first_name_kana = str(ws.cell(row=r, column=fk_idx).value).strip() if fk_idx and ws.cell(row=r, column=fk_idx).value is not None else ""
-            else:
-                kana_idx = col_indices.get("フリガナ")
-                raw_kana = ws.cell(row=r, column=kana_idx).value if kana_idx else None
+            # フリガナ（氏）・フリガナ（名）（新形式優先、行単位で空なら旧形式「フリガナ」から空白分割して補完）
+            last_name_kana = str(ws.cell(row=r, column=lk_idx).value).strip() if lk_idx and ws.cell(row=r, column=lk_idx).value is not None else ""
+            first_name_kana = str(ws.cell(row=r, column=fk_idx).value).strip() if fk_idx and ws.cell(row=r, column=fk_idx).value is not None else ""
+            if not last_name_kana and not first_name_kana and legacy_kana_idx:
+                raw_kana = ws.cell(row=r, column=legacy_kana_idx).value
                 last_name_kana, first_name_kana = _split_name_or_kana(raw_kana)
 
             contact["last_name"] = last_name
@@ -551,7 +560,7 @@ def _save_contacts_impl(contacts_data: list, target_year: int, file_path: str = 
         legacy_pattern = re.compile(r'^(印刷状況|喪中をもらった)_\d{4}$')
         other_headers = []
         for h in orig_headers:
-            if h and h not in base_headers and h not in ('氏名', 'フリガナ', '喪中をもらった', '印刷状況', '送付状況', '受取状況', MGMT_ID_COLUMN):
+            if h and h not in base_headers and h not in ('氏名', 'フリガナ', '姓', '喪中をもらった', '印刷状況', '送付状況', '受取状況', MGMT_ID_COLUMN):
                 if not legacy_pattern.match(h):
                     other_headers.append(h)
 
@@ -640,12 +649,12 @@ def _save_contacts_impl(contacts_data: list, target_year: int, file_path: str = 
             # 管理番号を住所録シートに書き込む
             ws.cell(row=idx, column=col_mappings[MGMT_ID_COLUMN], value=mgmt_id)
 
-            # 氏・名・フリガナのフォールバック補完（旧形式クライアント互換）
-            if "last_name" not in contact and "first_name" not in contact and contact.get("name"):
+            # 氏・名・フリガナのフォールバック補完（空文字や旧形式クライアントからの保存でも氏名が消えないようにする）
+            if not str(contact.get("last_name") or "").strip() and not str(contact.get("first_name") or "").strip() and str(contact.get("name") or "").strip():
                 ln, fn = _split_name_or_kana(contact.get("name"))
                 contact["last_name"] = ln
                 contact["first_name"] = fn
-            if "last_name_kana" not in contact and "first_name_kana" not in contact and contact.get("kana"):
+            if not str(contact.get("last_name_kana") or "").strip() and not str(contact.get("first_name_kana") or "").strip() and str(contact.get("kana") or "").strip():
                 lk, fk = _split_name_or_kana(contact.get("kana"))
                 contact["last_name_kana"] = lk
                 contact["first_name_kana"] = fk

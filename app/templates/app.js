@@ -1262,7 +1262,35 @@ async function loadContacts(year) {
         const res = await fetch(`/api/contacts?year=${year}`);
         const data = await res.json();
 
-        state.contacts = data.contacts;
+        // 旧形式（氏名・フリガナのみ）のデータが返った場合も、氏・名・フリガナ（氏）・フリガナ（名）へ自動補完
+        state.contacts = (data.contacts || []).map((c) => {
+            const contact = { ...c };
+            const ln = strVal(contact.last_name).trim();
+            const fn = strVal(contact.first_name).trim();
+            if (!ln && !fn && strVal(contact.name).trim()) {
+                const sp = splitNameOrKana(contact.name);
+                contact.last_name = sp.last;
+                contact.first_name = sp.first;
+            } else {
+                contact.last_name = ln;
+                contact.first_name = fn;
+            }
+
+            const lk = strVal(contact.last_name_kana).trim();
+            const fk = strVal(contact.first_name_kana).trim();
+            if (!lk && !fk && strVal(contact.kana).trim()) {
+                const sp = splitNameOrKana(contact.kana);
+                contact.last_name_kana = sp.last;
+                contact.first_name_kana = sp.first;
+            } else {
+                contact.last_name_kana = lk;
+                contact.first_name_kana = fk;
+            }
+
+            contact.name = joinNameOrKana(contact.last_name, contact.first_name) || strVal(contact.name).trim();
+            contact.kana = joinNameOrKana(contact.last_name_kana, contact.first_name_kana) || strVal(contact.kana).trim();
+            return contact;
+        });
         state.availableYears = data.available_years;
 
         // Update Year Select Pulldown
