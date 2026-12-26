@@ -144,10 +144,32 @@ def _apply_table_style(ws, width_map: dict, default_width: int, center_cols: set
     ws.auto_filter.ref = f"A1:{get_column_letter(len(headers))}{ws.max_row}"
 
 
+def _split_name_or_kana(val) -> tuple:
+    """空白（半角・全角スペース）で氏と名に分割する。"""
+    s = str(val).strip() if val is not None else ""
+    if not s:
+        return "", ""
+    parts = re.split(r"[\s\u3000]+", s, maxsplit=1)
+    if len(parts) == 2:
+        return parts[0].strip(), parts[1].strip()
+    return parts[0].strip(), ""
+
+
+def _join_name_or_kana(last_val, first_val) -> str:
+    """氏と名を半角スペース1つで結合する。"""
+    l = str(last_val).strip() if last_val is not None else ""
+    f = str(first_val).strip() if first_val is not None else ""
+    return " ".join(p for p in (l, f) if p)
+
+
 def _style_address_sheet(ws):
     """住所録シートのセル書式を整備する。"""
     width_map = {
         "管理番号": 10,
+        "氏": 12,
+        "名": 12,
+        "フリガナ（氏）": 14,
+        "フリガナ（名）": 14,
         "氏名": 20,
         "フリガナ": 22,
         "連名": 12,
@@ -386,8 +408,6 @@ def _load_contacts_impl(target_year: int, file_path: str = None) -> dict:
         contacts = []
 
         base_cols = {
-            "name": "氏名",
-            "kana": "フリガナ",
             "co_recipient": "連名",
             "honorific": "敬称",
             "company": "会社名",
@@ -401,6 +421,9 @@ def _load_contacts_impl(target_year: int, file_path: str = None) -> dict:
             "notes": "備考"
         }
 
+        has_split_name = ("氏" in col_indices) or ("名" in col_indices)
+        has_split_kana = ("フリガナ（氏）" in col_indices) or ("フリガナ（名）" in col_indices)
+
         for r in range(2, ws.max_row + 1):
             row_cells = [ws.cell(row=r, column=c).value for c in range(1, ws.max_column + 1)]
             if not any(v is not None for v in row_cells):
@@ -409,6 +432,35 @@ def _load_contacts_impl(target_year: int, file_path: str = None) -> dict:
             # 管理番号をマッピングから取得（なければ行番号）
             mgmt_id = mgmt_id_map.get(r, r)
             contact = {"id": mgmt_id}
+
+            # 氏・名（新形式優先、旧形式「氏名」は空白で自動分割）
+            if has_split_name:
+                ln_idx = col_indices.get("氏")
+                fn_idx = col_indices.get("名")
+                last_name = str(ws.cell(row=r, column=ln_idx).value).strip() if ln_idx and ws.cell(row=r, column=ln_idx).value is not None else ""
+                first_name = str(ws.cell(row=r, column=fn_idx).value).strip() if fn_idx and ws.cell(row=r, column=fn_idx).value is not None else ""
+            else:
+                name_idx = col_indices.get("氏名")
+                raw_name = ws.cell(row=r, column=name_idx).value if name_idx else None
+                last_name, first_name = _split_name_or_kana(raw_name)
+
+            # フリガナ（氏）・フリガナ（名）（新形式優先、旧形式「フリガナ」は空白で自動分割）
+            if has_split_kana:
+                lk_idx = col_indices.get("フリガナ（氏）")
+                fk_idx = col_indices.get("フリガナ（名）")
+                last_name_kana = str(ws.cell(row=r, column=lk_idx).value).strip() if lk_idx and ws.cell(row=r, column=lk_idx).value is not None else ""
+                first_name_kana = str(ws.cell(row=r, column=fk_idx).value).strip() if fk_idx and ws.cell(row=r, column=fk_idx).value is not None else ""
+            else:
+                kana_idx = col_indices.get("フリガナ")
+                raw_kana = ws.cell(row=r, column=kana_idx).value if kana_idx else None
+                last_name_kana, first_name_kana = _split_name_or_kana(raw_kana)
+
+            contact["last_name"] = last_name
+            contact["first_name"] = first_name
+            contact["last_name_kana"] = last_name_kana
+            contact["first_name_kana"] = first_name_kana
+            contact["name"] = _join_name_or_kana(last_name, first_name)
+            contact["kana"] = _join_name_or_kana(last_name_kana, first_name_kana)
 
             for key, col_name in base_cols.items():
                 col_idx = col_indices.get(col_name)
@@ -486,20 +538,20 @@ def _save_contacts_impl(contacts_data: list, target_year: int, file_path: str = 
         orig_headers = [ws.cell(row=1, column=c).value for c in range(1, ws.max_column + 1)]
         orig_headers = [str(h).strip() if h is not None else "" for h in orig_headers]
 
-        # 管理番号を先頭に追加した base_headers
+        # 管理番号を先頭に追加した base_headers（氏・名・フリガナ氏・フリガナ名の4列形式）
         base_headers = [
             MGMT_ID_COLUMN,
-            '氏名', 'フリガナ', '連名', '敬称',
+            '氏', '名', 'フリガナ（氏）', 'フリガナ（名）', '連名', '敬称',
             '会社名', '部署名', '郵便番号', '住所1', '住所2',
             '電話番号', '印刷指定', '履歴', '送付停止', '備考'
         ]
 
         # Keep any existing year-suffixed columns for backward compat
-        # Exclude legacy columns that are now managed by the 年度管理 sheet.
+        # Exclude legacy columns that are now managed by the 年度管理 sheet or migrated to 4-column names.
         legacy_pattern = re.compile(r'^(印刷状況|喪中をもらった)_\d{4}$')
         other_headers = []
         for h in orig_headers:
-            if h and h not in base_headers and h not in ('喪中をもらった', '印刷状況', '送付状況', '受取状況', MGMT_ID_COLUMN):
+            if h and h not in base_headers and h not in ('氏名', 'フリガナ', '喪中をもらった', '印刷状況', '送付状況', '受取状況', MGMT_ID_COLUMN):
                 if not legacy_pattern.match(h):
                     other_headers.append(h)
 
@@ -508,7 +560,14 @@ def _save_contacts_impl(contacts_data: list, target_year: int, file_path: str = 
 
         # Preserve other-year annual data (old-style columns)
         def get_row_key(row_idx):
-            name = ws.cell(row=row_idx, column=orig_headers.index('氏名') + 1).value if '氏名' in orig_headers else ""
+            if '氏' in orig_headers or '名' in orig_headers:
+                ln = ws.cell(row=row_idx, column=orig_headers.index('氏') + 1).value if '氏' in orig_headers else ""
+                fn = ws.cell(row=row_idx, column=orig_headers.index('名') + 1).value if '名' in orig_headers else ""
+                name = _join_name_or_kana(ln, fn)
+            else:
+                raw_n = ws.cell(row=row_idx, column=orig_headers.index('氏名') + 1).value if '氏名' in orig_headers else ""
+                ln, fn = _split_name_or_kana(raw_n)
+                name = _join_name_or_kana(ln, fn)
             zip_c = ws.cell(row=row_idx, column=orig_headers.index('郵便番号') + 1).value if '郵便番号' in orig_headers else ""
             phone = ws.cell(row=row_idx, column=orig_headers.index('電話番号') + 1).value if '電話番号' in orig_headers else ""
             return f"{name}|{zip_c}|{phone}"
@@ -535,8 +594,10 @@ def _save_contacts_impl(contacts_data: list, target_year: int, file_path: str = 
             ws.cell(row=1, column=idx, value=h)
 
         base_col_keys = {
-            "氏名": "name",
-            "フリガナ": "kana",
+            "氏": "last_name",
+            "名": "first_name",
+            "フリガナ（氏）": "last_name_kana",
+            "フリガナ（名）": "first_name_kana",
             "連名": "co_recipient",
             "敬称": "honorific",
             "会社名": "company",
@@ -579,6 +640,16 @@ def _save_contacts_impl(contacts_data: list, target_year: int, file_path: str = 
             # 管理番号を住所録シートに書き込む
             ws.cell(row=idx, column=col_mappings[MGMT_ID_COLUMN], value=mgmt_id)
 
+            # 氏・名・フリガナのフォールバック補完（旧形式クライアント互換）
+            if "last_name" not in contact and "first_name" not in contact and contact.get("name"):
+                ln, fn = _split_name_or_kana(contact.get("name"))
+                contact["last_name"] = ln
+                contact["first_name"] = fn
+            if "last_name_kana" not in contact and "first_name_kana" not in contact and contact.get("kana"):
+                lk, fk = _split_name_or_kana(contact.get("kana"))
+                contact["last_name_kana"] = lk
+                contact["first_name_kana"] = fk
+
             # 他のカラムを書き込む
             for col_name, key in base_col_keys.items():
                 val = contact.get(key, "")
@@ -593,7 +664,8 @@ def _save_contacts_impl(contacts_data: list, target_year: int, file_path: str = 
                         value=print_target_val if print_target_val else None)
 
             # Old-style other years columns
-            comp_key = f"{contact.get('name')}|{contact.get('zip_code')}|{contact.get('phone')}"
+            full_name_key = _join_name_or_kana(contact.get("last_name", ""), contact.get("first_name", ""))
+            comp_key = f"{full_name_key}|{contact.get('zip_code')}|{contact.get('phone')}"
             other_data = existing_other_years_data.get(comp_key, {})
             for h in other_headers:
                 val = other_data.get(h)
@@ -785,6 +857,8 @@ def _import_history_from_sheet(wb):
     mgmt_id_map = _load_mgmt_id_map(ws_address, addr_headers, col_indices)
     
     name_col = col_indices.get("氏名")
+    last_name_col = col_indices.get("氏")
+    first_name_col = col_indices.get("名")
     addr1_col = col_indices.get("住所1")
     addr2_col = col_indices.get("住所2")
     
@@ -793,10 +867,15 @@ def _import_history_from_sheet(wb):
         return str(text).replace(" ", "").replace("　", "").strip()
 
     person_to_mgmt = {}
-    if name_col:
+    if name_col or last_name_col or first_name_col:
         for r in range(2, ws_address.max_row + 1):
             mgmt_id = mgmt_id_map.get(r, r)
-            name_val = ws_address.cell(row=r, column=name_col).value
+            if last_name_col or first_name_col:
+                ln_val = ws_address.cell(row=r, column=last_name_col).value if last_name_col else ""
+                fn_val = ws_address.cell(row=r, column=first_name_col).value if first_name_col else ""
+                name_val = _join_name_or_kana(ln_val, fn_val)
+            else:
+                name_val = ws_address.cell(row=r, column=name_col).value
             addr1_val = ws_address.cell(row=r, column=addr1_col).value if addr1_col else ""
             addr2_val = ws_address.cell(row=r, column=addr2_col).value if addr2_col else ""
             n_name = normalize(name_val)
@@ -1242,8 +1321,10 @@ def export_history_csv(records: list, years: list, file_path: str) -> dict:
     try:
         headers = [
             "No.",
-            "氏名",
-            "フリガナ",
+            "氏",
+            "名",
+            "フリガナ（氏）",
+            "フリガナ（名）",
             "連名",
             "敬称",
             "会社名",
@@ -1280,10 +1361,21 @@ def export_history_csv(records: list, years: list, file_path: str) -> dict:
                 elif val_pt is False or val_pt is None:
                     val_pt = ""
 
+                last_name = item.get("last_name")
+                first_name = item.get("first_name")
+                if last_name is None and first_name is None:
+                    last_name, first_name = _split_name_or_kana(item.get("name", ""))
+                last_name_kana = item.get("last_name_kana")
+                first_name_kana = item.get("first_name_kana")
+                if last_name_kana is None and first_name_kana is None:
+                    last_name_kana, first_name_kana = _split_name_or_kana(item.get("kana", ""))
+
                 row_data = [
                     item.get("id", ""),
-                    item.get("name", ""),
-                    item.get("kana", ""),
+                    last_name or "",
+                    first_name or "",
+                    last_name_kana or "",
+                    first_name_kana or "",
                     item.get("co_recipient", ""),
                     item.get("honorific", ""),
                     item.get("company", ""),

@@ -42,6 +42,42 @@ class ContactSaveRequest(BaseModel):
 class AnnualHistorySaveRequest(BaseModel):
     updates_list: list
 
+class FuriganaRequest(BaseModel):
+    text: str
+
+_kakasi_instance = None
+_kakasi_lock = threading.Lock()
+
+def _get_kakasi():
+    global _kakasi_instance
+    if _kakasi_instance is None:
+        with _kakasi_lock:
+            if _kakasi_instance is None:
+                import pykakasi
+                _kakasi_instance = pykakasi.kakasi()
+    return _kakasi_instance
+
+@app.post("/api/furigana")
+def api_convert_furigana(req: FuriganaRequest):
+    """漢字・ひらがな・半角カナを全角カタカナのフリガナに変換する"""
+    text = (req.text or "").strip()
+    if not text:
+        return {"kana": "", "available": True}
+    try:
+        import jaconv
+        kks = _get_kakasi()
+        normalized = jaconv.h2z(text, kana=True, digit=False, ascii=False)
+        items = kks.convert(normalized)
+        kana = "".join(item.get("kana", "") for item in items)
+        kana = jaconv.h2z(kana, kana=True, digit=False, ascii=False)
+        kana = jaconv.hira2kata(kana)
+        return {"kana": kana, "available": True}
+    except ImportError:
+        return {"kana": "", "available": False}
+    except Exception as e:
+        print(f"Furigana conversion error: {e}")
+        return {"kana": "", "available": False, "error": str(e)}
+
 # Serve static files (CSS, JS) from the templates folder
 app.mount("/static", StaticFiles(directory=TEMPLATES_DIR), name="static")
 

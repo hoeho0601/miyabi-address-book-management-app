@@ -676,6 +676,200 @@ function kanaSorter(a, b, aRow, bRow, column, dir, params) {
     return emptyAlign;
 }
 
+/**
+ * フリガナ（氏）用ソーター: 同じ氏フリガナの場合はフリガナ（名）を第2キーとして比較する
+ */
+function lastNameKanaSorter(a, b, aRow, bRow, column, dir, params) {
+    const primary = kanaSorter(a, b, aRow, bRow, column, dir, params);
+    if (primary !== 0) return primary;
+    const aFirst = aRow ? aRow.getData().first_name_kana : "";
+    const bFirst = bRow ? bRow.getData().first_name_kana : "";
+    return kanaSorter(aFirst, bFirst, aRow, bRow, column, dir, params);
+}
+
+// ── 氏・名 / フリガナ ヘルパー ────────────────────────────────
+function splitNameOrKana(val) {
+    const s = strVal(val).trim();
+    if (!s) return { last: "", first: "" };
+    const idx = s.search(/[\s\u3000]+/);
+    if (idx === -1) return { last: s, first: "" };
+    const last = s.slice(0, idx).trim();
+    const first = s.slice(idx).replace(/^[\s\u3000]+/, "").trim();
+    return { last, first };
+}
+
+function joinNameOrKana(lastVal, firstVal) {
+    return [strVal(lastVal).trim(), strVal(firstVal).trim()].filter(Boolean).join(" ");
+}
+
+function getContactFullName(contact) {
+    if (!contact) return "";
+    const joined = joinNameOrKana(contact.last_name, contact.first_name);
+    return joined || strVal(contact.name).trim();
+}
+
+function getContactFullKana(contact) {
+    if (!contact) return "";
+    const joined = joinNameOrKana(contact.last_name_kana, contact.first_name_kana);
+    return joined || strVal(contact.kana).trim();
+}
+
+function getContactNameParts(contact) {
+    if (!contact) return { lastName: "", firstName: "" };
+    const ln = strVal(contact.last_name).trim();
+    const fn = strVal(contact.first_name).trim();
+    if (ln || fn) return { lastName: ln, firstName: fn };
+    const split = splitNameOrKana(contact.name);
+    return { lastName: split.last, firstName: split.first };
+}
+
+function toFullWidthKatakana(str) {
+    return hiraganaToKatakana(hankakuKanaToZenkakuKana(strVal(str)));
+}
+
+// IME入力時の読みを一時保持するマップ（キー: `${rowId}:${field}`）
+const imeCapturedKanaMap = new Map();
+
+/**
+ * Tabulator用カスタムテキストエディタ（氏・名用）
+ * 日本語IMEの変換前の読み（ひらがな・カタカナ）を捕捉し、
+ * cellEdited 時のフリガナ自動反映に利用する。
+ */
+function furiganaCaptureEditor(cell, onRendered, success, cancel) {
+    const cellValue = strVal(cell.getValue());
+    const rowData = cell.getRow().getData();
+    const captureKey = `${rowData.id}:${cell.getField()}`;
+
+    const input = document.createElement("input");
+    input.type = "text";
+    input.value = cellValue;
+    input.style.padding = "4px";
+    input.style.width = "100%";
+    input.style.height = "100%";
+    input.style.boxSizing = "border-box";
+    input.style.border = "none";
+    input.style.background = "transparent";
+    input.style.color = "inherit";
+    input.style.outline = "none";
+
+    // 全文をIME入力で組み立てた場合のみIME読みを採用する
+    let fullImeCapture = cellValue.trim() === "";
+    let isComposing = false;
+    let currentCompKana = "";
+    let capturedSegments = [];
+
+    const KANA_ONLY_RE = /^[ぁ-ゖァ-ヶーｦ-ﾟ\s\u3000]+$/;
+
+    input.addEventListener("compositionstart", () => {
+        isComposing = true;
+        currentCompKana = "";
+        // 既存テキストを全選択して上書き開始した場合は新規入力とみなす
+        if (input.selectionStart === 0 && input.selectionEnd === input.value.length) {
+            fullImeCapture = true;
+            capturedSegments = [];
+        }
+    });
+
+    input.addEventListener("compositionupdate", (e) => {
+        const data = strVal(e.data);
+        if (data && KANA_ONLY_RE.test(data)) {
+            currentCompKana = data;
+        }
+    });
+
+    input.addEventListener("compositionend", (e) => {
+        isComposing = false;
+        const committed = strVal(e.data);
+        if (currentCompKana) {
+            capturedSegments.push(currentCompKana);
+        } else if (committed && KANA_ONLY_RE.test(committed)) {
+            capturedSegments.push(committed);
+        } else if (committed) {
+            // 読みを取得できない文字が確定された場合はAPIフォールバックに任せる
+            fullImeCapture = false;
+        }
+        currentCompKana = "";
+    });
+
+    input.addEventListener("paste", () => {
+        fullImeCapture = false;
+        capturedSegments = [];
+    });
+
+    input.addEventListener("input", () => {
+        if (!isComposing) {
+            if (input.value.trim() === "") {
+                fullImeCapture = true;
+                capturedSegments = [];
+            } else if (!KANA_ONLY_RE.test(input.value)) {
+                fullImeCapture = false;
+            }
+        }
+    });
+
+    let finished = false;
+    function commitValue() {
+        if (finished) return;
+        finished = true;
+        const finalVal = input.value;
+        if (fullImeCapture && capturedSegments.length > 0 && finalVal.trim() !== "") {
+            const rawKana = capturedSegments.join("").replace(/[\s\u3000]+/g, "");
+            const zenkakuKana = toFullWidthKatakana(rawKana);
+            if (zenkakuKana) {
+                imeCapturedKanaMap.set(captureKey, zenkakuKana);
+            }
+        } else {
+            imeCapturedKanaMap.delete(captureKey);
+        }
+        success(finalVal);
+    }
+
+    input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !isComposing && e.keyCode !== 229) {
+            e.preventDefault();
+            commitValue();
+        } else if (e.key === "Escape") {
+            if (!finished) {
+                finished = true;
+                imeCapturedKanaMap.delete(captureKey);
+                cancel();
+            }
+        }
+    });
+
+    input.addEventListener("blur", () => {
+        commitValue();
+    });
+
+    onRendered(() => {
+        input.focus();
+        input.select();
+    });
+
+    return input;
+}
+
+/**
+ * バックエンド（pykakasi）を使って漢字テキストを全角カタカナのフリガナに変換する
+ */
+async function fetchFuriganaFromApi(text) {
+    const cleaned = strVal(text).trim();
+    if (!cleaned) return "";
+    try {
+        const res = await fetch("/api/furigana", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: cleaned })
+        });
+        if (!res.ok) return "";
+        const data = await res.json();
+        return data && data.kana ? toFullWidthKatakana(data.kana) : "";
+    } catch (e) {
+        console.error("フリガナ変換APIエラー:", e);
+        return "";
+    }
+}
+
 // Helper for robust boolean checking from Excel/Tabulator
 function isTrueValue(v) {
     if (v === true || v === "○") return true;
@@ -1319,8 +1513,14 @@ function applyFilters() {
             // かな/カナ検索用に、入力とフリガナ項目を「全角カタカナ」に正規化して比較する。
             // query は applyFilters 先頭で toLowerCase() + trim() 済み。
             const normQuery = normalizeForKanaSearch(query);
-            const nameMatch = strVal(data.name).toLowerCase().includes(query);
-            const kanaMatch = normQuery ? normalizeForKanaSearch(data.kana).includes(normQuery) : false;
+            const fullName = getContactFullName(data).toLowerCase();
+            const compactName = fullName.replace(/[\s\u3000]+/g, "");
+            const compactQuery = query.replace(/[\s\u3000]+/g, "");
+            const nameMatch = fullName.includes(query) || (compactQuery ? compactName.includes(compactQuery) : false);
+            const fullKana = normalizeForKanaSearch(getContactFullKana(data));
+            const compactKana = fullKana.replace(/[\s\u3000]+/g, "");
+            const compactNormQuery = normQuery.replace(/[\s\u3000]+/g, "");
+            const kanaMatch = normQuery ? (fullKana.includes(normQuery) || (compactNormQuery ? compactKana.includes(compactNormQuery) : false)) : false;
             const addr1Match = strVal(data.address1).toLowerCase().includes(query);
             const addr2Match = strVal(data.address2).toLowerCase().includes(query);
             const phoneMatch = strVal(data.phone).toLowerCase().includes(query);
@@ -1329,7 +1529,7 @@ function applyFilters() {
         }
 
         // 2. Kana Filter (AND condition)
-        if (kanaFilter && !isKanaRowMatch(strVal(data.kana), kanaFilter)) return false;
+        if (kanaFilter && !isKanaRowMatch(getContactFullKana(data), kanaFilter)) return false;
 
         // 3. Column: 印刷指定 (AND condition)
         if (targetFilter !== "") {
@@ -1382,15 +1582,24 @@ function renderTable() {
         reactiveData: false,
         selectableRows: 1, // Only select one row at a time
         initialSort: [
-            { column: "kana", dir: "asc" }
+            { column: "last_name_kana", dir: "asc" }
         ],
         columns: [
             { formatter: "rownum", width: 40, hozAlign: "center", headerSort: false, frozen: true },
-            { title: "氏名", field: "name", width: 120, editor: "input", frozen: true },
+            { title: "氏", field: "last_name", width: 85, editor: furiganaCaptureEditor, frozen: true },
+            { title: "名", field: "first_name", width: 85, editor: furiganaCaptureEditor, frozen: true },
             { 
-                title: "フリガナ", 
-                field: "kana", 
-                width: 120, 
+                title: "フリガナ（氏）", 
+                field: "last_name_kana", 
+                width: 110, 
+                editor: "input",
+                sorter: lastNameKanaSorter,
+                sorterParams: { alignEmptyValues: "bottom" }
+            },
+            { 
+                title: "フリガナ（名）", 
+                field: "first_name_kana", 
+                width: 110, 
                 editor: "input",
                 sorter: kanaSorter,
                 sorterParams: { alignEmptyValues: "bottom" }
@@ -1454,6 +1663,51 @@ function renderTable() {
         const field = cell.getField();
         const row = cell.getRow();
         const data = row.getData();
+
+        // 氏・名またはフリガナ（氏）・フリガナ（名）が編集された場合、結合フィールドを同期する
+        if (field === "last_name" || field === "first_name") {
+            data.name = joinNameOrKana(data.last_name, data.first_name);
+
+            // フリガナが空欄のときだけ、入力内容から全角カタカナを自動反映（IME優先＋pykakasiフォールバック）
+            const targetKanaField = field === "last_name" ? "last_name_kana" : "first_name_kana";
+            const captureKey = `${data.id}:${field}`;
+            const imeKana = imeCapturedKanaMap.get(captureKey);
+            imeCapturedKanaMap.delete(captureKey);
+
+            const editedVal = strVal(cell.getValue()).trim();
+            const currentKana = strVal(data[targetKanaField]).trim();
+
+            if (editedVal && !currentKana) {
+                const KANA_ONLY_RE = /^[ぁ-ゖァ-ヶーｦ-ﾟ]+$/;
+                const applyAutoKana = (kanaVal) => {
+                    const normalized = toFullWidthKatakana(kanaVal).replace(/[\s\u3000]+/g, "").trim();
+                    if (!normalized) return;
+                    const latestData = row.getData();
+                    // 非同期完了時にフリガナがまだ空欄かつ氏・名が変更されていない場合のみ反映
+                    if (!strVal(latestData[targetKanaField]).trim() && strVal(latestData[field]).trim() === editedVal) {
+                        const kanaCell = row.getCell(targetKanaField);
+                        if (kanaCell) {
+                            kanaCell.setValue(normalized);
+                        }
+                    }
+                };
+
+                if (imeKana) {
+                    applyAutoKana(imeKana);
+                } else if (KANA_ONLY_RE.test(editedVal)) {
+                    applyAutoKana(editedVal);
+                } else {
+                    setTimeout(async () => {
+                        const apiKana = await fetchFuriganaFromApi(editedVal);
+                        if (apiKana) {
+                            applyAutoKana(apiKana);
+                        }
+                    }, 0);
+                }
+            }
+        } else if (field === "last_name_kana" || field === "first_name_kana") {
+            data.kana = joinNameOrKana(data.last_name_kana, data.first_name_kana);
+        }
 
         // 郵便番号が編集され、かつ住所1が空の場合に自動補完
         if (field === "zip_code" && (!data.address1 || data.address1.trim() === "")) {
@@ -1547,7 +1801,146 @@ function renderTable() {
             state.selectedContactId = null;
             clearPreview();
         }
+
+        setupGridScrollGuides();
     });
+
+    state.table.on("renderComplete", () => {
+        updateGridScrollGuides();
+    });
+
+    state.table.on("columnResized", () => {
+        updateGridScrollGuides();
+    });
+}
+
+// ── 住所録グリッド 左右スクロールガイド制御 ──────────────────────────
+let _gridScrollResizeObserver = null;
+let _gridScrollHintInitialized = false;
+let _gridScrollHintDismissed = false;
+let _gridScrollHintTimer = null;
+
+function getContactsTableHolder() {
+    return document.querySelector("#contacts-table .tabulator-tableholder");
+}
+
+function dismissGridScrollHint() {
+    if (_gridScrollHintDismissed) return;
+    _gridScrollHintDismissed = true;
+    if (_gridScrollHintTimer) {
+        clearTimeout(_gridScrollHintTimer);
+        _gridScrollHintTimer = null;
+    }
+    const hint = document.getElementById("grid-scroll-hint");
+    if (hint) {
+        hint.classList.add("grid-scroll-hint-hidden");
+    }
+}
+
+function maybeShowGridScrollHint(canScrollHorizontally) {
+    const hint = document.getElementById("grid-scroll-hint");
+    if (!hint) return;
+
+    if (_gridScrollHintDismissed || !canScrollHorizontally) {
+        hint.classList.add("grid-scroll-hint-hidden");
+        return;
+    }
+
+    // スプラッシュ画面が表示中の場合は消えてから表示タイマーを開始する
+    const splash = document.getElementById("splash-overlay");
+    const splashVisible = splash && splash.style.display !== "none" && !splash.classList.contains("opacity-0") && !splash.classList.contains("pointer-events-none");
+    if (splashVisible) {
+        setTimeout(() => {
+            const h = getContactsTableHolder();
+            if (h) maybeShowGridScrollHint(h.scrollWidth - h.clientWidth > 2);
+        }, 500);
+        return;
+    }
+
+    hint.classList.remove("grid-scroll-hint-hidden");
+    if (!_gridScrollHintTimer) {
+        _gridScrollHintTimer = setTimeout(() => {
+            dismissGridScrollHint();
+        }, 4500);
+    }
+}
+
+function updateGridScrollGuides() {
+    const holder = getContactsTableHolder();
+    const fadeLeft = document.getElementById("grid-scroll-fade-left");
+    const fadeRight = document.getElementById("grid-scroll-fade-right");
+
+    if (!holder || !fadeLeft || !fadeRight) return;
+
+    // 固定列（No., 氏, 名）の合計幅を計測して左側フェードの開始位置を合わせる
+    const frozenCols = document.querySelectorAll("#contacts-table .tabulator-header .tabulator-col.tabulator-frozen");
+    let frozenWidth = 0;
+    frozenCols.forEach(col => {
+        frozenWidth += col.offsetWidth;
+    });
+
+    const vScrollbarWidth = Math.max(0, holder.offsetWidth - holder.clientWidth);
+    const hScrollbarHeight = Math.max(0, holder.offsetHeight - holder.clientHeight);
+
+    fadeLeft.style.left = `${frozenWidth}px`;
+    fadeLeft.style.bottom = `${hScrollbarHeight}px`;
+
+    fadeRight.style.right = `${vScrollbarWidth}px`;
+    fadeRight.style.bottom = `${hScrollbarHeight}px`;
+
+    const maxScrollLeft = holder.scrollWidth - holder.clientWidth;
+    const canScrollHorizontally = maxScrollLeft > 2;
+    const canScrollLeft = canScrollHorizontally && holder.scrollLeft > 2;
+    const canScrollRight = canScrollHorizontally && holder.scrollLeft < maxScrollLeft - 2;
+
+    fadeLeft.classList.toggle("opacity-0", !canScrollLeft);
+    fadeLeft.classList.toggle("opacity-100", canScrollLeft);
+
+    fadeRight.classList.toggle("opacity-0", !canScrollRight);
+    fadeRight.classList.toggle("opacity-100", canScrollRight);
+
+    maybeShowGridScrollHint(canScrollHorizontally);
+}
+
+function setupGridScrollGuides() {
+    const holder = getContactsTableHolder();
+    const tableEl = document.getElementById("contacts-table");
+    const wrapperEl = document.getElementById("contacts-table-wrapper");
+    if (!holder || !tableEl) return;
+
+    // スクロールイベントでフェード更新＆中央ガイドを非表示化
+    holder.addEventListener("scroll", () => {
+        if (holder.scrollLeft > 2) {
+            dismissGridScrollHint();
+        }
+        updateGridScrollGuides();
+    }, { passive: true });
+
+    // リサイズ（ウィンドウサイズ変更・プレビュー開閉など）を監視
+    if (_gridScrollResizeObserver) {
+        _gridScrollResizeObserver.disconnect();
+    }
+    if (typeof ResizeObserver !== "undefined") {
+        _gridScrollResizeObserver = new ResizeObserver(() => {
+            updateGridScrollGuides();
+        });
+        _gridScrollResizeObserver.observe(tableEl);
+        _gridScrollResizeObserver.observe(holder);
+    }
+
+    // グリッドを触ったら（クリック・タッチ・ホイール操作）一時ガイドをすぐ消す
+    if (!_gridScrollHintInitialized && wrapperEl) {
+        _gridScrollHintInitialized = true;
+        wrapperEl.addEventListener("pointerdown", dismissGridScrollHint, { passive: true });
+        wrapperEl.addEventListener("wheel", dismissGridScrollHint, { passive: true });
+
+        if (typeof lucide !== "undefined") {
+            lucide.createIcons();
+        }
+    }
+
+    // 描画完了直後に初回位置計算を実行
+    requestAnimationFrame(updateGridScrollGuides);
 }
 
 // Update bottom statistics panel
@@ -1567,20 +1960,11 @@ function updateStats() {
     }
     const displayedCount = displayedContacts.length;
 
-    const modeRadio = document.querySelector('input[name="operation-mode"]:checked');
-    const mode = modeRadio ? modeRadio.value : "nenga";
-
     const targetCount = displayedContacts.filter(c => {
         const isTarget = isTrueValue(c.print_target);
-        const isStopped = c.stop_sending === "停止";
-        if (mode === "nenga") {
-            const isAlreadySent = c.send_status === "送";
-            const isMourningReceived = c.receive_status === "喪受";
-            return isTarget && !isStopped && !isAlreadySent && !isMourningReceived;
-        } else {
-            const isAlreadySentMourning = c.send_status === "喪送";
-            return isTarget && !isStopped && !isAlreadySentMourning;
-        }
+        const isAlreadySent = c.send_status === "送";
+        const isMourningReceived = c.receive_status === "喪受";
+        return isTarget && !isAlreadySent && !isMourningReceived;
     }).length;
 
     const totalEl = document.getElementById("stat-total");
@@ -1698,18 +2082,16 @@ function updatePreview(contact) {
     const nameCol = document.createElement("div");
     nameCol.className = "recipient-name-col";
 
-    // Check if name is split by space or just single string
-    let fullName = strVal(contact.name).trim();
+    const { lastName, firstName } = getContactNameParts(contact);
+    const fullName = joinNameOrKana(lastName, firstName);
+    const hasSplitParts = Boolean(lastName && firstName);
 
     const honorific = contact.honorific || "様";
-    const parts = fullName.split(/\s+/);
 
     // Calculate total character count for font size adjustment
     // Count characters in the longest name line (name parts + honorific)
     let maxCharsInCol = 0;
-    if (parts.length > 1) {
-        const lastName = parts[0];
-        const firstName = parts.slice(1).join(" ");
+    if (hasSplitParts) {
         maxCharsInCol = Math.max(
             formatTategakiText(lastName).length,
             formatTategakiText(firstName).length,
@@ -1733,7 +2115,7 @@ function updatePreview(contact) {
     // Available height per char = 95 / (maxCharsInCol + 1) ... account for spacing
     // We target: fontSize * lineHeight * totalLines <= 95mm
     // With flex justify-between, lines include name parts + honorific = total lines
-    const totalLines = (parts.length > 1 ? 3 : 2) + (contact.co_recipient ? 0 : 0); // name parts + honorific
+    const totalLines = (hasSplitParts ? 3 : 2) + (contact.co_recipient ? 0 : 0); // name parts + honorific
     const baseFontSize = 10.5; // mm
     const maxHeight = 95; // mm
     const lineHeightFactor = 1.5;
@@ -1753,9 +2135,7 @@ function updatePreview(contact) {
     const honorificFontSizeStyle = `font-size: ${dynamicFontSize.toFixed(1)}mm; letter-spacing: ${dynamicLetterSpacing.toFixed(2)}em;`;
 
     let nameHtml = "";
-    if (parts.length > 1) {
-        const lastName = parts[0];
-        const firstName = parts.slice(1).join(" ");
+    if (hasSplitParts) {
         nameHtml = `
             <div class="tate-gaki" style="${nameFontSizeStyle}">${formatTategakiText(lastName)}</div>
             <div class="tate-gaki" style="${nameFontSizeStyle}">${formatTategakiText(firstName)}</div>
@@ -1782,7 +2162,7 @@ function updatePreview(contact) {
 
         // Align co_recipient with firstName position
         // Insert a spacer that matches the height of lastName
-        const lastNameLen = (fullName.split(/[\s\u3000]+/)[0]?.length || 2);
+        const lastNameLen = (lastName.length || 2);
         const lastNameSpacer = `<div class="tate-gaki" style="visibility: hidden; ${nameFontSizeStyle}">${"　".repeat(lastNameLen)}</div>`;
 
         coCol.innerHTML = `
@@ -2046,6 +2426,10 @@ function setupEventListeners() {
         // Generate placeholder contact dict
         const newContact = {
             id: `new_${Date.now()}`, // Temporary memory ID
+            last_name: "新規",
+            first_name: "宛名",
+            last_name_kana: "",
+            first_name_kana: "",
             name: "新規 宛名",
             kana: "",
             co_recipient: "",
@@ -2138,17 +2522,21 @@ function setupEventListeners() {
 
         // 各列の幅配分設定（合計100%）
         const colWidthMap = {
+            "last_name": "4.5%",
+            "first_name": "4.5%",
+            "last_name_kana": "5%",
+            "first_name_kana": "5%",
             "name": "8%",
             "kana": "8.5%",
             "co_recipient": "5%",
             "honorific": "3%",
             "zip_code": "7%",
-            "address1": "22%",
-            "address2": "15%",
+            "address1": "20.5%",
+            "address2": "14%",
             "print_target": "3%",
             "send_status": "3%",
             "receive_status": "3%",
-            "history": "12%",
+            "history": "11%",
             "recommended_address": "3.5%",
             "stop_sending": "3.5%"
         };
@@ -2357,8 +2745,12 @@ function setupEventListeners() {
             const printTarget = contact.print_target === "保留中" ? "保留中" : (isTrueValue(contact.print_target) ? "○" : "");
             const rowData = {
                 id: contact.id,
-                name: contact.name,
-                kana: contact.kana || "",
+                last_name: contact.last_name || "",
+                first_name: contact.first_name || "",
+                last_name_kana: contact.last_name_kana || "",
+                first_name_kana: contact.first_name_kana || "",
+                name: getContactFullName(contact),
+                kana: getContactFullKana(contact),
                 co_recipient: contact.co_recipient || "",
                 honorific: contact.honorific || "",
                 company: contact.company || "",
@@ -2472,8 +2864,12 @@ function setupEventListeners() {
 
             const rowData = {
                 id: contact.id,
-                name: contact.name || "",
-                kana: contact.kana || "",
+                last_name: contact.last_name || "",
+                first_name: contact.first_name || "",
+                last_name_kana: contact.last_name_kana || "",
+                first_name_kana: contact.first_name_kana || "",
+                name: getContactFullName(contact),
+                kana: getContactFullKana(contact),
                 co_recipient: contact.co_recipient || "",
                 honorific: contact.honorific || "",
                 company: contact.company || "",
@@ -4055,8 +4451,12 @@ function setupEventListeners() {
 
     const CSV_FIELD_OPTIONS = [
         { value: "", label: "（割り当てなし）" },
-        { value: "name", label: "氏名" },
-        { value: "kana", label: "フリガナ" },
+        { value: "last_name", label: "氏" },
+        { value: "first_name", label: "名" },
+        { value: "last_name_kana", label: "フリガナ（氏）" },
+        { value: "first_name_kana", label: "フリガナ（名）" },
+        { value: "name", label: "氏名（空白区切り）" },
+        { value: "kana", label: "フリガナ（空白区切り）" },
         { value: "co_recipient", label: "連名" },
         { value: "honorific", label: "敬称" },
         { value: "company", label: "会社名" },
@@ -4072,6 +4472,10 @@ function setupEventListeners() {
     function guessColumnField(headerText) {
         if (!headerText) return "";
         const text = String(headerText).trim().toLowerCase();
+        if (/^(氏|姓|苗字|名字|last[_\s]?name|family[_\s]?name)$/i.test(text)) return "last_name";
+        if (/^(名|下の名前|first[_\s]?name|given[_\s]?name)$/i.test(text)) return "first_name";
+        if (/^(フリガナ[（(]氏[）)]|フリガナ[（(]姓[）)]|氏[（(]?フリガナ[）)]?|姓[（(]?フリガナ[）)]?|セイ|姓カナ|氏カナ|last[_\s]?name[_\s]?kana)$/i.test(text)) return "last_name_kana";
+        if (/^(フリガナ[（(]名[）)]|名[（(]?フリガナ[）)]?|メイ|名カナ|first[_\s]?name[_\s]?kana)$/i.test(text)) return "first_name_kana";
         if (/^(氏名|お名前|名前|宛名|氏名\(漢字\)|氏名（漢字）)$/.test(text) || text.includes("氏名") || text === "名前") return "name";
         if (/^(フリガナ|ふりがな|カナ|かな|氏名\(カナ\)|氏名（カナ）)$/.test(text) || text.includes("フリガナ") || text.includes("ふりがな")) return "kana";
         if (/^(連名|ご家族|家族名)$/.test(text) || text.includes("連名")) return "co_recipient";
@@ -4123,7 +4527,7 @@ function setupEventListeners() {
         const mappings = csvImportState.columnMappings;
         const mappedFields = mappings.filter(m => m !== "");
         const duplicateFields = getDuplicateFields();
-        const hasName = mappings.includes("name");
+        const hasName = mappings.includes("last_name") || mappings.includes("first_name") || mappings.includes("name");
 
         if (duplicateFields.length > 0) {
             const duplicateLabels = duplicateFields.map(f => {
@@ -4136,7 +4540,7 @@ function setupEventListeners() {
             summaryEl.textContent = "マッピング状況: 未割り当て";
             summaryEl.className = "text-gray-500 font-medium";
         } else if (!hasName) {
-            summaryEl.textContent = "マッピング状況: ⚠️ 「氏名」が未割り当てです";
+            summaryEl.textContent = "マッピング状況: ⚠️ 「氏」「名」（または「氏名」）が未割り当てです";
             summaryEl.className = "text-amber-400 font-medium";
         } else {
             const labels = mappedFields.map(f => {
@@ -4354,9 +4758,9 @@ function setupEventListeners() {
             return;
         }
 
-        const hasName = columnMappings.includes("name");
+        const hasName = columnMappings.includes("last_name") || columnMappings.includes("first_name") || columnMappings.includes("name");
         if (!hasName) {
-            if (!confirm("「氏名」の列が割り当てられていません。宛名なしのレコードとしてインポートを続行しますか？")) {
+            if (!confirm("「氏」「名」（または「氏名」）の列が割り当てられていません。宛名なしのレコードとしてインポートを続行しますか？")) {
                 return;
             }
         }
@@ -4373,6 +4777,10 @@ function setupEventListeners() {
         dataRows.forEach((row, idx) => {
             const contact = {
                 id: `new_${timestamp}_${idx}`,
+                last_name: "",
+                first_name: "",
+                last_name_kana: "",
+                first_name_kana: "",
                 name: "",
                 kana: "",
                 co_recipient: "",
@@ -4407,11 +4815,22 @@ function setupEventListeners() {
                             z = `${digits.slice(0, 3)}-${digits.slice(3)}`;
                         }
                         contact.zip_code = z;
+                    } else if (field === "name") {
+                        const sp = splitNameOrKana(val);
+                        if (!contact.last_name) contact.last_name = sp.last;
+                        if (!contact.first_name) contact.first_name = sp.first;
+                    } else if (field === "kana") {
+                        const sp = splitNameOrKana(val);
+                        if (!contact.last_name_kana) contact.last_name_kana = sp.last;
+                        if (!contact.first_name_kana) contact.first_name_kana = sp.first;
                     } else {
                         contact[field] = val;
                     }
                 }
             }
+
+            contact.name = joinNameOrKana(contact.last_name, contact.first_name);
+            contact.kana = joinNameOrKana(contact.last_name_kana, contact.first_name_kana);
 
             if (hasData) {
                 newContacts.push(contact);
@@ -4583,7 +5002,6 @@ function setupEventListeners() {
             radio.addEventListener('change', (e) => {
                 if (e.target.checked) {
                     updateModeLabel(e.target.value);
-                    updateStats();
                 }
             });
         });
@@ -5588,16 +6006,14 @@ async function printPostcards() {
         // Main name
         const nameCol = document.createElement("div");
         nameCol.className = "recipient-name-col";
-        let fullName = strVal(contact.name).trim();
+        const { lastName, firstName } = getContactNameParts(contact);
+        const fullName = joinNameOrKana(lastName, firstName);
+        const hasSplitParts = Boolean(lastName && firstName);
         const honorific = contact.honorific || "様";
-
-        const parts = fullName.split(/[\s\u3000]+/);
 
         // Calculate dynamic font size for print (same logic as preview)
         let maxCharsInCol = 0;
-        if (parts.length > 1) {
-            const lastName = parts[0];
-            const firstName = parts.slice(1).join(" ");
+        if (hasSplitParts) {
             maxCharsInCol = Math.max(
                 formatTategakiText(lastName).length,
                 formatTategakiText(firstName).length,
@@ -5627,9 +6043,7 @@ async function printPostcards() {
         const honorificFontSizeStyle = `font-size: ${dynamicFontSize.toFixed(1)}mm !important; letter-spacing: ${dynamicLetterSpacing.toFixed(2)}em !important;`;
 
         let nameHtml = "";
-        if (parts.length > 1) {
-            const lastName = parts[0];
-            const firstName = parts.slice(1).join(" ");
+        if (hasSplitParts) {
             nameHtml = `
                 <div class="tate-gaki font-normal" style="${nameFontSizeStyle}">${formatTategakiText(lastName)}</div>
                 <div class="tate-gaki font-normal" style="${nameFontSizeStyle}">${formatTategakiText(firstName)}</div>
@@ -5655,7 +6069,7 @@ async function printPostcards() {
 
             // Align co_recipient with firstName position
             // Insert a spacer that matches the height of lastName
-            const lastNameLen = (fullName.split(/[\s\u3000]+/)[0]?.length || 2);
+            const lastNameLen = (lastName.length || 2);
             const lastNameSpacer = `<div class="tate-gaki font-normal" style="visibility: hidden; ${nameFontSizeStyle}">${"　".repeat(lastNameLen)}</div>`;
 
             coCol.innerHTML = `

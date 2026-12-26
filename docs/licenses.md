@@ -161,3 +161,20 @@ THE SOFTWARE.
 | **openpyxl** | MIT License | Excel（`.xlsx`）ファイルの読み書き |
 | **Pydantic** | MIT License | データバリデーション・設定管理 |
 | **Python-Markdown** | BSD 3-Clause License | マニュアル・ライセンスページのHTML変換 |
+| **pykakasi** | GNU General Public License v3.0 or later (GPL-3.0-or-later) | 漢字・かなから全角カタカナへのフリガナ自動変換 |
+| **jaconv** | MIT License | 全角・半角カナ／ひらがな・カタカナ変換（`pykakasi` 依存） |
+| **Deprecated** | MIT License | 非推奨API管理（`pykakasi` 依存） |
+| **wrapt** | BSD 2-Clause License | デコレータ・プロキシ支援（`Deprecated` 依存） |
+
+> [!NOTE]
+> `pykakasi` は **GNU General Public License v3.0 or later (GPL-3.0-or-later)** ライセンスで提供されています（Copyright (c) Hiroshi Miura / ソースコード: https://codeberg.org/miurahr/pykakasi ）。
+
+---
+
+## 3. 本アプリケーションのライセンスおよびソースコード
+
+本アプリケーション（`miyabi-address-book-management-app`）は、GPL-3.0-or-later ライセンスのライブラリ（`pykakasi`）を含むため、**GNU General Public License v3.0 or later (GPL-3.0-or-later)** に準拠して公開・配布されます。
+
+* **ソースコードリポジトリ**: https://github.com/hoeho0601/miyabi-address-book-management-app
+* **GPL v3.0 ライセンス原文**: https://www.gnu.org/licenses/gpl-3.0.html
+* 配布パッケージ（ポータブル版・インストーラー版）内にも `app/` 配下のソースコードおよび本ライセンス情報（`docs/licenses.md`）を同梱しています。

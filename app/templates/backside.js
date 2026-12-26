@@ -171,6 +171,9 @@
         backgroundDataUrl: null,
         safeMarginMm: 5,
         zoom: 1.0,
+        senderDirection: 'horizontal',
+        clipboard: null,
+        pasteCount: 0,
         history: [],
         historyIndex: -1,
         isRestoringHistory: false,
@@ -261,6 +264,7 @@
             height: dim.height,
             backgroundColor: '#ffffff',
             preserveObjectStacking: true,
+            selectionKey: ['ctrlKey', 'metaKey', 'shiftKey'],
             selectionColor: 'rgba(212, 175, 55, 0.15)',
             selectionBorderColor: '#d4af37',
             selectionLineWidth: 1.5
@@ -368,7 +372,7 @@
         // おすすめフォント側も絞り込み反映
         const presetGroup = select.querySelector('optgroup:first-of-type');
         if (presetGroup) {
-            Array.from(presetGroup.options).forEach((opt) => {
+            presetGroup.querySelectorAll('option').forEach((opt) => {
                 const matched = !kw || opt.textContent.toLowerCase().includes(kw) || opt.value.toLowerCase().includes(kw);
                 opt.hidden = !matched;
             });
@@ -581,17 +585,57 @@
         });
     }
 
+    function getInheritedTextStyle(defaultFontSize) {
+        const defaultFont = "'Yu Mincho', 'Hiragino Mincho ProN', serif";
+        if (!state.canvas) {
+            return { fontFamily: defaultFont, fontSize: defaultFontSize };
+        }
+
+        let source = null;
+        const active = state.canvas.getActiveObject();
+        if (isTextObject(active)) {
+            source = active;
+        } else if (active && active.type === 'activeSelection' && typeof active.getObjects === 'function') {
+            const objs = active.getObjects();
+            for (let i = objs.length - 1; i >= 0; i--) {
+                if (isTextObject(objs[i])) {
+                    source = objs[i];
+                    break;
+                }
+            }
+        }
+
+        if (!source) {
+            const allObjs = state.canvas.getObjects();
+            for (let i = allObjs.length - 1; i >= 0; i--) {
+                if (isTextObject(allObjs[i])) {
+                    source = allObjs[i];
+                    break;
+                }
+            }
+        }
+
+        if (source) {
+            return {
+                fontFamily: source.fontFamily || defaultFont,
+                fontSize: Math.max(8, Math.min(200, Math.round(Number(source.fontSize) || defaultFontSize)))
+            };
+        }
+        return { fontFamily: defaultFont, fontSize: defaultFontSize };
+    }
+
     function addVerticalText() {
         if (!state.canvas) return;
         const cw = state.canvas.getWidth();
         const ch = state.canvas.getHeight();
+        const inherited = getInheritedTextStyle(28);
         const vtext = new fabric.VerticalText('謹賀新年\n本年もよろしく\nお願いいたします', {
             left: cw / 2,
             top: ch / 2,
             originX: 'center',
             originY: 'center',
-            fontSize: 28,
-            fontFamily: "'Yu Mincho', 'Hiragino Mincho ProN', serif",
+            fontSize: inherited.fontSize,
+            fontFamily: inherited.fontFamily,
             fill: '#1a1a1a',
             lineHeight: 1.4
         });
@@ -606,13 +650,14 @@
         if (!state.canvas) return;
         const cw = state.canvas.getWidth();
         const ch = state.canvas.getHeight();
+        const inherited = getInheritedTextStyle(22);
         const itext = new fabric.IText('あけましておめでとうございます', {
             left: cw / 2,
             top: ch / 2,
             originX: 'center',
             originY: 'center',
-            fontSize: 22,
-            fontFamily: "'Yu Mincho', 'Hiragino Mincho ProN', serif",
+            fontSize: inherited.fontSize,
+            fontFamily: inherited.fontFamily,
             fill: '#1a1a1a',
             lineHeight: 1.3
         });
@@ -621,6 +666,492 @@
         state.canvas.renderAll();
         pushHistory();
         updatePropertyPanel();
+    }
+
+    // =========================================================================
+    // 6.5. 差出人情報オブジェクト追加（横書き / 縦書き選択モーダル）
+    // =========================================================================
+    function formatVerticalSenderText(text) {
+        if (!text) return '';
+        const kanjiMap = {
+            '0': '〇', '1': '一', '2': '二', '3': '三', '4': '四',
+            '5': '五', '6': '六', '7': '七', '8': '八', '9': '九'
+        };
+        let res = String(text);
+        res = res.replace(/[0-9０-９]/g, (ch) => {
+            const d = ch.replace(/[０-９]/g, (m) => String.fromCharCode(m.charCodeAt(0) - 0xFEE0));
+            return kanjiMap[d] || ch;
+        });
+        res = res.replace(/[-－ー﹣−‐ｰ]/g, 'ー');
+        return res;
+    }
+
+    function updateSenderDirectionButtons(dir) {
+        state.senderDirection = dir === 'vertical' ? 'vertical' : 'horizontal';
+        const btnH = $('btn-back-sender-dir-horizontal');
+        const btnV = $('btn-back-sender-dir-vertical');
+        const activeCls = 'flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-bold border transition-all bg-miyabi/20 border-miyabi text-miyabi cursor-pointer';
+        const inactiveCls = 'flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-bold border transition-all bg-gray-950/60 border-gray-700 text-gray-300 hover:bg-gray-800 cursor-pointer';
+        if (btnH) btnH.className = state.senderDirection === 'horizontal' ? activeCls : inactiveCls;
+        if (btnV) btnV.className = state.senderDirection === 'vertical' ? activeCls : inactiveCls;
+    }
+
+    function renderSenderFontOptions(filterText = '', selectedFont = null) {
+        const group = $('back-sender-local-fonts-group');
+        const select = $('select-back-sender-font');
+        if (!group || !select) return;
+
+        const currentVal = selectedFont || select.value;
+        const kw = (filterText || '').trim().toLowerCase();
+        const filtered = kw
+            ? cachedLocalFonts.filter((name) => name.toLowerCase().includes(kw))
+            : cachedLocalFonts;
+
+        group.innerHTML = '';
+        group.label = `ローカルフォント（${filtered.length}件）`;
+
+        const frag = document.createDocumentFragment();
+        filtered.forEach((name) => {
+            const opt = document.createElement('option');
+            opt.value = quoteFontFamily(name);
+            opt.textContent = name;
+            opt.style.fontFamily = opt.value;
+            frag.appendChild(opt);
+        });
+        group.appendChild(frag);
+
+        const presetGroup = select.querySelector('optgroup:first-of-type');
+        if (presetGroup) {
+            presetGroup.querySelectorAll('option').forEach((opt) => {
+                const matched = !kw || opt.textContent.toLowerCase().includes(kw) || opt.value.toLowerCase().includes(kw);
+                opt.hidden = !matched;
+            });
+        }
+
+        if (currentVal && Array.from(select.options).some((o) => o.value === currentVal)) {
+            select.value = currentVal;
+        }
+        updateSenderFontPreview();
+    }
+
+    function updateSenderFontPreview() {
+        const select = $('select-back-sender-font');
+        const preview = $('back-sender-font-preview');
+        if (select && preview) {
+            preview.style.fontFamily = select.value || "'Yu Mincho', 'Hiragino Mincho ProN', serif";
+        }
+    }
+
+    async function openSenderInsertModal() {
+        const modal = $('backside-sender-modal');
+        if (!modal) return;
+
+        // フォント候補を最新化し、既存テキストのフォントを初期選択
+        const filterEl = $('input-back-sender-font-filter');
+        if (filterEl) filterEl.value = '';
+        renderSenderFontOptions('', getInheritedTextStyle(12).fontFamily);
+
+        // 最新の設定から差出人情報を取得して入力欄にプリセット
+        try {
+            const res = await fetch('/api/settings');
+            if (res.ok) {
+                const settings = await res.json();
+                const sender = (settings && settings.sender) || {};
+                const zipEl = $('input-back-sender-zip');
+                const addr1El = $('input-back-sender-addr1');
+                const addr2El = $('input-back-sender-addr2');
+                const nameEl = $('input-back-sender-name');
+                const jointEl = $('input-back-sender-joint');
+                if (zipEl && sender.zip_code != null) zipEl.value = sender.zip_code;
+                if (addr1El && sender.address1 != null) addr1El.value = sender.address1;
+                if (addr2El && sender.address2 != null) addr2El.value = sender.address2;
+                if (nameEl && sender.name != null) nameEl.value = sender.name;
+                if (jointEl && sender.joint_names != null) jointEl.value = sender.joint_names;
+            }
+        } catch (err) {
+            console.warn('差出人設定の取得に失敗:', err);
+        }
+
+        updateSenderDirectionButtons(state.senderDirection);
+
+        modal.style.display = 'flex';
+        requestAnimationFrame(() => {
+            modal.classList.remove('opacity-0', 'pointer-events-none');
+            const inner = modal.querySelector('.modal-inner');
+            if (inner) inner.classList.remove('scale-95');
+        });
+        if (window.lucide) window.lucide.createIcons();
+    }
+
+    function closeSenderInsertModal() {
+        const modal = $('backside-sender-modal');
+        if (!modal) return;
+        modal.classList.add('opacity-0', 'pointer-events-none');
+        const inner = modal.querySelector('.modal-inner');
+        if (inner) inner.classList.add('scale-95');
+        setTimeout(() => {
+            if (modal.classList.contains('opacity-0')) {
+                modal.style.display = 'none';
+            }
+        }, 200);
+    }
+
+    function formatVerticalZipStack(zip) {
+        const cleaned = String(zip || '').trim().replace(/^〒\s*/, '');
+        const half = cleaned.replace(/[０-９]/g, (m) => String.fromCharCode(m.charCodeAt(0) - 0xFEE0));
+        const digits = half.replace(/[^0-9]/g, '');
+        if (digits.length === 7) {
+            return `〒\n${digits.slice(0, 3)}\n│\n${digits.slice(3)}`;
+        }
+        return cleaned ? `〒\n${half}` : '';
+    }
+
+    function addSenderObject() {
+        if (!state.canvas) return;
+        const zip = ($('input-back-sender-zip')?.value || '').trim();
+        const addr1 = ($('input-back-sender-addr1')?.value || '').trim();
+        const addr2 = ($('input-back-sender-addr2')?.value || '').trim();
+        const tel = ($('input-back-sender-tel')?.value || '').trim();
+        const name = ($('input-back-sender-name')?.value || '').trim();
+        const joint = ($('input-back-sender-joint')?.value || '').trim();
+
+        if (!zip && !addr1 && !addr2 && !tel && !name && !joint) {
+            alert('差出人情報を1項目以上入力してください。');
+            return;
+        }
+
+        const cw = state.canvas.getWidth();
+        const ch = state.canvas.getHeight();
+        const marginPx = (Number(state.safeMarginMm) || 5) * 4;
+        const defaultFont = $('select-back-sender-font')?.value || getInheritedTextStyle(12).fontFamily;
+        const createdObjects = [];
+
+        if (state.senderDirection === 'vertical') {
+            // ── 縦書きレイアウト（参考画像に忠実な上基準: 〒→住所1/2・TEL、氏名/連名は下揃え） ──
+            const addrFontSize = 12;
+            const nameFontSize = 18;
+            const addrColGap = 16;
+            const nameColGap = 24;
+
+            const topY = 0;
+            let cursorX = 0; // 右から左へ減少させる中心X座標
+            let addrTopY = topY;
+            let blockBottomY = topY;
+
+            // 1. 右端列: 郵便番号（上端基準）＋ その直下に住所1
+            let zipBottomY = topY;
+            if (zip) {
+                const zipText = formatVerticalZipStack(zip);
+                const zipObj = new fabric.IText(zipText, {
+                    originX: 'center',
+                    originY: 'center',
+                    fontSize: 9,
+                    fontFamily: defaultFont,
+                    fill: '#1a1a1a',
+                    lineHeight: 0.95,
+                    textAlign: 'center'
+                });
+                const zh = zipObj.height || 36;
+                zipObj.set({
+                    left: cursorX,
+                    top: topY + zh / 2
+                });
+                zipObj.setCoords();
+                createdObjects.push(zipObj);
+                zipBottomY = topY + zh;
+                addrTopY = zipBottomY + 6;
+                blockBottomY = Math.max(blockBottomY, zipBottomY);
+            }
+
+            if (addr1) {
+                const addr1Obj = new fabric.VerticalText(formatVerticalSenderText(addr1), {
+                    originX: 'center',
+                    originY: 'center',
+                    fontSize: addrFontSize,
+                    fontFamily: defaultFont,
+                    fill: '#1a1a1a',
+                    lineHeight: 1.35,
+                    charSpacing: 0.04
+                });
+                const ah = addr1Obj.height || 0;
+                addr1Obj.set({
+                    left: cursorX,
+                    top: addrTopY + ah / 2
+                });
+                addr1Obj.setCoords();
+                createdObjects.push(addr1Obj);
+                blockBottomY = Math.max(blockBottomY, addrTopY + ah);
+            }
+
+            if (addr1 || zip) {
+                cursorX -= addrColGap;
+            }
+
+            // 2. 住所2（住所1と上端揃え）
+            if (addr2) {
+                const addr2Obj = new fabric.VerticalText(formatVerticalSenderText(addr2), {
+                    originX: 'center',
+                    originY: 'center',
+                    fontSize: addrFontSize,
+                    fontFamily: defaultFont,
+                    fill: '#1a1a1a',
+                    lineHeight: 1.35,
+                    charSpacing: 0.04
+                });
+                const a2TopY = zip ? addrTopY : (topY + addrFontSize);
+                const a2h = addr2Obj.height || 0;
+                addr2Obj.set({
+                    left: cursorX,
+                    top: a2TopY + a2h / 2
+                });
+                addr2Obj.setCoords();
+                createdObjects.push(addr2Obj);
+                blockBottomY = Math.max(blockBottomY, a2TopY + a2h);
+                cursorX -= addrColGap;
+            }
+
+            // 3. 電話番号（郵便番号の少し下から開始し、〒より上に飛び出さない）
+            if (tel) {
+                const telText = /^(tel|ＴＥＬ|電話)/i.test(tel)
+                    ? formatVerticalSenderText(tel)
+                    : `TEL ${formatVerticalSenderText(tel)}`;
+                const telObj = new fabric.VerticalText(telText, {
+                    originX: 'center',
+                    originY: 'center',
+                    fontSize: addrFontSize,
+                    fontFamily: defaultFont,
+                    fill: '#1a1a1a',
+                    lineHeight: 1.35,
+                    charSpacing: 0.04
+                });
+                const telTopY = zip ? Math.max(topY + 18, zipBottomY - 12) : (topY + addrFontSize);
+                const th = telObj.height || 0;
+                telObj.set({
+                    left: cursorX,
+                    top: telTopY + th / 2
+                });
+                telObj.setCoords();
+                createdObjects.push(telObj);
+                blockBottomY = Math.max(blockBottomY, telTopY + th);
+                cursorX -= addrColGap;
+            }
+
+            // 4. 氏名（大きめフォント＋広めの字間で下端揃え）
+            let nameObj = null;
+            if (name) {
+                if (createdObjects.length > 0) cursorX -= 8;
+                const formattedName = name.replace(/[\s\u3000]+/g, '　');
+                nameObj = new fabric.VerticalText(formattedName, {
+                    originX: 'center',
+                    originY: 'center',
+                    fontSize: nameFontSize,
+                    fontFamily: defaultFont,
+                    fill: '#1a1a1a',
+                    lineHeight: 1.4,
+                    charSpacing: 0.28
+                });
+                // 氏名が郵便番号より上に飛び出さないよう下端を確保
+                const nameBottomY = Math.max(blockBottomY, topY + (nameObj.height || 0) + 20);
+                blockBottomY = nameBottomY;
+                nameObj.set({
+                    left: cursorX,
+                    top: nameBottomY - (nameObj.height || 0) / 2
+                });
+                nameObj.setCoords();
+                createdObjects.push(nameObj);
+                cursorX -= nameColGap;
+            }
+
+            // 5. 連名（氏名の左隣に下端揃え）
+            if (joint) {
+                const jointList = joint.split(/[,、\s\u3000]+/).filter(Boolean);
+                jointList.forEach((jName) => {
+                    const jointObj = new fabric.VerticalText(jName, {
+                        originX: 'center',
+                        originY: 'center',
+                        fontSize: nameFontSize,
+                        fontFamily: defaultFont,
+                        fill: '#1a1a1a',
+                        lineHeight: 1.4,
+                        charSpacing: 0.28
+                    });
+                    const jBottomY = Math.max(blockBottomY, topY + (jointObj.height || 0) + 20);
+                    jointObj.set({
+                        left: cursorX,
+                        top: jBottomY - (jointObj.height || 0) / 2
+                    });
+                    jointObj.setCoords();
+                    createdObjects.push(jointObj);
+                    cursorX -= nameColGap;
+                });
+            }
+
+            // 全体のバウンディングボックスを算出し、左下（余白ガイド内）へ配置
+            let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+            createdObjects.forEach((obj) => {
+                const halfW = (obj.width || 0) / 2;
+                const halfH = (obj.height || 0) / 2;
+                minX = Math.min(minX, obj.left - halfW);
+                maxX = Math.max(maxX, obj.left + halfW);
+                minY = Math.min(minY, obj.top - halfH);
+                maxY = Math.max(maxY, obj.top + halfH);
+            });
+
+            const targetLeft = marginPx + 12;
+            const targetBottom = ch - marginPx - 12;
+            const shiftX = targetLeft - minX;
+            const shiftY = targetBottom - maxY;
+
+            createdObjects.forEach((obj) => {
+                obj.set({
+                    left: obj.left + shiftX,
+                    top: obj.top + shiftY
+                });
+                obj.setCoords();
+            });
+        } else {
+            // ── 横書きレイアウト（参考画像に忠実な中央揃え＋部品別オブジェクト） ──
+            const addrFontSize = 12;
+            const nameFontSize = 20;
+            const cx = cw / 2;
+            let cursorY = 0;
+
+            // 1行目: 郵便番号 ＋ 住所1（左右に並べて全体中央揃え）
+            const row1Objs = [];
+            if (zip) {
+                const zipText = zip.startsWith('〒') ? zip : `〒${zip}`;
+                row1Objs.push(new fabric.IText(zipText, {
+                    originX: 'center',
+                    originY: 'center',
+                    fontSize: addrFontSize,
+                    fontFamily: defaultFont,
+                    fill: '#1a1a1a'
+                }));
+            }
+            if (addr1) {
+                row1Objs.push(new fabric.IText(addr1, {
+                    originX: 'center',
+                    originY: 'center',
+                    fontSize: addrFontSize,
+                    fontFamily: defaultFont,
+                    fill: '#1a1a1a'
+                }));
+            }
+            if (row1Objs.length > 0) {
+                const gap = 8;
+                const totalW = row1Objs.reduce((acc, o) => acc + (o.width || 0), 0) + gap * (row1Objs.length - 1);
+                const maxH = Math.max(...row1Objs.map((o) => o.height || addrFontSize));
+                let curX = cx - totalW / 2;
+                row1Objs.forEach((o) => {
+                    const w = o.width || 0;
+                    o.set({ left: curX + w / 2, top: cursorY + maxH / 2 });
+                    o.setCoords();
+                    createdObjects.push(o);
+                    curX += w + gap;
+                });
+                cursorY += maxH + 5;
+            }
+
+            // 2行目: 住所2
+            if (addr2) {
+                const addr2Obj = new fabric.IText(addr2, {
+                    originX: 'center',
+                    originY: 'center',
+                    fontSize: addrFontSize,
+                    fontFamily: defaultFont,
+                    fill: '#1a1a1a',
+                    textAlign: 'center'
+                });
+                const h = addr2Obj.height || addrFontSize;
+                addr2Obj.set({ left: cx, top: cursorY + h / 2 });
+                addr2Obj.setCoords();
+                createdObjects.push(addr2Obj);
+                cursorY += h + 5;
+            }
+
+            // 3行目: TEL
+            if (tel) {
+                const telText = /^(tel|ＴＥＬ|電話)/i.test(tel) ? tel : `TEL ${tel}`;
+                const telObj = new fabric.IText(telText, {
+                    originX: 'center',
+                    originY: 'center',
+                    fontSize: addrFontSize,
+                    fontFamily: defaultFont,
+                    fill: '#1a1a1a',
+                    textAlign: 'center'
+                });
+                const h = telObj.height || addrFontSize;
+                telObj.set({ left: cx, top: cursorY + h / 2 });
+                telObj.setCoords();
+                createdObjects.push(telObj);
+                cursorY += h + 7;
+            }
+
+            // 4行目: 氏名（大きめフォント＋広めの字間）＋ 連名（任意）
+            const nameRowObjs = [];
+            if (name) {
+                const formattedName = name.replace(/[\s\u3000]+/g, '　');
+                nameRowObjs.push(new fabric.IText(formattedName, {
+                    originX: 'center',
+                    originY: 'center',
+                    fontSize: nameFontSize,
+                    fontFamily: defaultFont,
+                    fill: '#1a1a1a',
+                    charSpacing: 200
+                }));
+            }
+            if (joint) {
+                const formattedJoint = joint.replace(/[,、\s\u3000]+/g, '　');
+                nameRowObjs.push(new fabric.IText(formattedJoint, {
+                    originX: 'center',
+                    originY: 'center',
+                    fontSize: nameFontSize,
+                    fontFamily: defaultFont,
+                    fill: '#1a1a1a',
+                    charSpacing: 200
+                }));
+            }
+            if (nameRowObjs.length > 0) {
+                const gap = 16;
+                const totalW = nameRowObjs.reduce((acc, o) => acc + (o.width || 0), 0) + gap * (nameRowObjs.length - 1);
+                const maxH = Math.max(...nameRowObjs.map((o) => o.height || nameFontSize));
+                let curX = cx - totalW / 2;
+                nameRowObjs.forEach((o) => {
+                    const w = o.width || 0;
+                    o.set({ left: curX + w / 2, top: cursorY + maxH / 2 });
+                    o.setCoords();
+                    createdObjects.push(o);
+                    curX += w + gap;
+                });
+                cursorY += maxH;
+            }
+
+            // 下中央（余白ガイド内）へ全体をシフト
+            const targetBottom = ch - marginPx - 12;
+            const shiftY = targetBottom - cursorY;
+            createdObjects.forEach((obj) => {
+                obj.set('top', obj.top + shiftY);
+                obj.setCoords();
+            });
+        }
+
+        // 全オブジェクトをキャンバスに追加し、まとめて選択状態にする
+        state.canvas.discardActiveObject();
+        createdObjects.forEach((obj) => state.canvas.add(obj));
+
+        if (createdObjects.length === 1) {
+            state.canvas.setActiveObject(createdObjects[0]);
+        } else if (createdObjects.length > 1) {
+            const selection = new fabric.ActiveSelection(createdObjects, {
+                canvas: state.canvas
+            });
+            state.canvas.setActiveObject(selection);
+        }
+
+        state.canvas.requestRenderAll();
+        pushHistory();
+        updatePropertyPanel();
+        closeSenderInsertModal();
     }
 
     function convertTextDirection(targetDir) {
@@ -688,6 +1219,40 @@
             });
         };
         reader.readAsDataURL(file);
+    }
+
+    function copyActiveObject() {
+        const active = state.canvas && state.canvas.getActiveObject();
+        if (!active) return;
+        active.clone((cloned) => {
+            state.clipboard = cloned;
+            state.pasteCount = 0;
+        });
+    }
+
+    function pasteClipboardObject() {
+        if (!state.canvas || !state.clipboard) return;
+        state.clipboard.clone((cloned) => {
+            state.pasteCount += 1;
+            const offset = 16 * state.pasteCount;
+            state.canvas.discardActiveObject();
+            cloned.set({
+                left: (cloned.left || 0) + offset,
+                top: (cloned.top || 0) + offset,
+                evented: true
+            });
+            if (cloned.type === 'activeSelection') {
+                cloned.canvas = state.canvas;
+                cloned.forEachObject((obj) => state.canvas.add(obj));
+                cloned.setCoords();
+            } else {
+                state.canvas.add(cloned);
+            }
+            state.canvas.setActiveObject(cloned);
+            state.canvas.requestRenderAll();
+            pushHistory();
+            updatePropertyPanel();
+        });
     }
 
     function duplicateActiveObject() {
@@ -1301,6 +1866,21 @@
             e.target.value = '';
         });
 
+        // 差出人情報追加モーダル
+        $('btn-back-add-sender')?.addEventListener('click', openSenderInsertModal);
+        $('btn-back-sender-dir-horizontal')?.addEventListener('click', () => updateSenderDirectionButtons('horizontal'));
+        $('btn-back-sender-dir-vertical')?.addEventListener('click', () => updateSenderDirectionButtons('vertical'));
+        $('input-back-sender-font-filter')?.addEventListener('input', (e) => renderSenderFontOptions(e.target.value));
+        $('select-back-sender-font')?.addEventListener('change', updateSenderFontPreview);
+        $('btn-back-sender-close')?.addEventListener('click', closeSenderInsertModal);
+        $('btn-back-sender-cancel')?.addEventListener('click', closeSenderInsertModal);
+        $('btn-back-sender-insert')?.addEventListener('click', addSenderObject);
+        $('backside-sender-modal')?.addEventListener('click', (e) => {
+            if (e.target === $('backside-sender-modal')) {
+                closeSenderInsertModal();
+            }
+        });
+
         // 背景色
         $('input-back-bg-color')?.addEventListener('input', (e) => {
             state.canvas.setBackgroundColor(e.target.value, () => state.canvas.renderAll());
@@ -1433,7 +2013,21 @@
         $('input-back-font-size')?.addEventListener('input', (e) => {
             const active = state.canvas.getActiveObject();
             if (!isTextObject(active)) return;
+            const prevSize = Number(active.fontSize) || 24;
             const size = Math.max(8, Math.min(200, Number(e.target.value) || 24));
+            if (active.styles && prevSize > 0 && size !== prevSize) {
+                const ratio = size / prevSize;
+                Object.keys(active.styles).forEach((lineKey) => {
+                    const lineStyles = active.styles[lineKey];
+                    if (!lineStyles) return;
+                    Object.keys(lineStyles).forEach((charKey) => {
+                        const st = lineStyles[charKey];
+                        if (st && typeof st.fontSize === 'number') {
+                            st.fontSize = Math.max(8, Math.min(200, Math.round(st.fontSize * ratio)));
+                        }
+                    });
+                });
+            }
             active.set('fontSize', size);
             state.canvas.renderAll();
         });
@@ -1572,6 +2166,16 @@
             } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
                 e.preventDefault();
                 restoreHistoryAt(state.historyIndex + 1);
+            } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
+                if (active) {
+                    e.preventDefault();
+                    copyActiveObject();
+                }
+            } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
+                if (state.clipboard) {
+                    e.preventDefault();
+                    pasteClipboardObject();
+                }
             } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
                 if (active) {
                     e.preventDefault();
