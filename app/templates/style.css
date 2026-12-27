@@ -338,6 +338,14 @@
         margin: 0 !important;
     }
 
+    .print-page .front-illustrations-layer {
+        z-index: 1 !important;
+    }
+    .print-page .front-illustrations-layer img {
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+    }
+
     /* ========== 印刷時の宛名レイアウトを画面プレビューと一致させる ========== */
     /* 縦書きの文字組みを画面と同じ条件に固定（ブラウザ既定の差異を排除） */
     .print-page .tate-gaki {
@@ -517,6 +525,14 @@
 /* 印刷用一時表示エリア（通常画面では非表示） */
 .print-postcard-container {
     display: none;
+}
+
+/* 表面イラストははがきサイズ(100mm×148mm)より大きく配置される場合があるため、
+   Tailwind Preflight の img { max-width: 100% } による縮小クランプを無効化 */
+#preview-front-illustrations img,
+.front-illustrations-layer img {
+    max-width: none !important;
+    max-height: none !important;
 }
 
 /* Postcard Calligraphy Styling — font is controlled via --postcard-font CSS variable */

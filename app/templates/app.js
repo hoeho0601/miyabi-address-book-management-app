@@ -1493,6 +1493,12 @@ function applySettingsToPreviewStyles() {
     previewContainer.style.paddingTop = `${s.page_offset.top}mm`;
     previewContainer.style.paddingLeft = `${s.page_offset.left}mm`;
 
+    // Front Illustrations (always behind all text)
+    if (window.FrontIllustrations) {
+        window.FrontIllustrations.syncCheckbox();
+        window.FrontIllustrations.renderPreview();
+    }
+
     // Redraw the digits inside the zip containers to match spacing
     const selectedRow = state.table ? state.table.getSelectedRows()[0] : null;
     if (selectedRow) {
@@ -2098,7 +2104,7 @@ function updatePreview(contact) {
 
     // Align address positioning relative to postcard
     const addrContainer = document.getElementById("preview-recipient-address");
-    addrContainer.style.top = "30mm";
+    addrContainer.style.top = "27.5mm";
     addrContainer.style.right = "8mm"; // Place on right side of card
     addrContainer.style.height = "100mm";
 
@@ -2205,7 +2211,7 @@ function updatePreview(contact) {
 
     // Name position: center of the postcard
     const namesWrapper = document.getElementById("preview-recipient-names");
-    namesWrapper.style.top = "30mm";
+    namesWrapper.style.top = "27.5mm";
     namesWrapper.style.left = "20mm"; // Wide span to allow centering
     namesWrapper.style.right = "20mm";
     namesWrapper.style.height = "100mm";
@@ -5944,9 +5950,18 @@ async function printPostcards() {
         page.style.paddingTop = `${s.page_offset.top}mm`;
         page.style.paddingLeft = `${s.page_offset.left}mm`;
 
+        // -- Add Front Illustrations (always behind all text, z-index: 1) --
+        if (window.FrontIllustrations) {
+            const illustLayer = window.FrontIllustrations.buildPrintLayer(s);
+            if (illustLayer) {
+                page.appendChild(illustLayer);
+            }
+        }
+
         // -- Add Recipient Zip --
         const recZip = document.createElement("div");
         recZip.className = "absolute font-mincho font-semibold text-gray-900 flex select-none";
+        recZip.style.zIndex = "10";
         recZip.style.top = `${s.recipient_zip.top}mm`;
         recZip.style.left = `${s.recipient_zip.left}mm`;
         recZip.style.fontSize = `${s.recipient_zip.font_size}px`;
@@ -5973,7 +5988,8 @@ async function printPostcards() {
         // -- Add Recipient Address --
         const recAddr = document.createElement("div");
         recAddr.className = "absolute leading-relaxed flex flex-col items-start select-none py-1";
-        recAddr.style.top = "30mm";
+        recAddr.style.zIndex = "10";
+        recAddr.style.top = "27.5mm";
         recAddr.style.right = "8mm";
         recAddr.style.height = "100mm";
 
@@ -6021,7 +6037,8 @@ async function printPostcards() {
         // -- Add Recipient Names --
         const recNames = document.createElement("div");
         recNames.className = "absolute flex select-none justify-center";
-        recNames.style.top = "30mm";
+        recNames.style.zIndex = "10";
+        recNames.style.top = "27.5mm";
         recNames.style.left = "20mm";
         recNames.style.right = "20mm";
         recNames.style.height = "100mm";
@@ -6118,6 +6135,7 @@ async function printPostcards() {
             // Anchor container at the top-left of the postcard so child positions match the preview
             const senderCont = document.createElement("div");
             senderCont.className = "absolute select-none";
+            senderCont.style.zIndex = "10";
             senderCont.style.left = "0mm";
             senderCont.style.top = "0mm";
             senderCont.style.width = "100mm";

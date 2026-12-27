@@ -396,9 +396,28 @@
         <section id="postcard-preview-pane"
             class="w-[450px] shrink-0 bg-gray-950/40 p-6 flex flex-col items-center justify-start overflow-y-auto border-l border-gray-900 sticky top-0 self-start max-h-screen preview-pane transition-[width,opacity,padding,margin] duration-300 ease-in-out">
             <h2
-                class="text-xs font-bold uppercase tracking-wider text-gray-500 mb-6 flex items-center gap-2 w-full justify-start">
+                class="text-xs font-bold uppercase tracking-wider text-gray-500 mb-3 flex items-center gap-2 w-full justify-start">
                 <i data-lucide="eye" class="w-4 h-4"></i> はがき宛名面プレビュー
             </h2>
+
+            <!-- Front Illustration Quick Controls -->
+            <div
+                class="w-full flex items-center justify-between gap-2 bg-gray-900/60 border border-gray-800 rounded-xl px-3 py-2 mb-4">
+                <label
+                    class="inline-flex items-center gap-1.5 text-xs text-gray-300 cursor-pointer select-none hover:text-white transition-colors"
+                    title="表面に追加したパーツ（イラスト）を表示・印刷するかどうかを切り替えます">
+                    <input type="checkbox" id="chk-print-front-illustrations" checked
+                        class="accent-miyabi w-3.5 h-3.5 rounded cursor-pointer">
+                    <span>パーツ印刷</span>
+                </label>
+                <button type="button" id="btn-open-front-illust-modal"
+                    class="inline-flex items-center gap-1.5 px-2.5 py-1 bg-gray-800 hover:bg-gray-700 text-miyabi border border-gray-700 hover:border-miyabi/60 rounded-lg text-xs font-semibold transition-all active:scale-95 cursor-pointer">
+                    <i data-lucide="image-plus" class="w-3.5 h-3.5"></i>
+                    <span>イラスト編集</span>
+                    <span id="front-illust-count-badge"
+                        class="hidden ml-0.5 px-1.5 py-0.2 rounded-full bg-miyabi/20 text-miyabi text-[10px] font-mono">0</span>
+                </button>
+            </div>
 
             <!-- Postcard Preview Wrapper (constrained size on screen) -->
             <div class="relative w-[270px] h-[400px] flex justify-center items-start">
@@ -407,24 +426,28 @@
                     id="postcard-preview-container" style="transform: scale(0.7143);">
                     <!-- Postcard template background image -->
                     <img src="/assets/postcard_template.jpg" alt="はがきテンプレート"
-                        class="absolute inset-0 w-full h-full object-fill pointer-events-none" />
+                        class="absolute inset-0 w-full h-full object-fill pointer-events-none z-0" />
+
+                    <!-- Front Illustrations Layer (always behind all text) -->
+                    <div id="preview-front-illustrations"
+                        class="absolute inset-0 pointer-events-none overflow-hidden" style="z-index: 1;"></div>
 
                     <!-- Recipient Zip Code (positioned absolute via config) -->
                     <div id="preview-recipient-zip"
-                        class="absolute font-mincho tracking-widest text-xl text-gray-900 flex select-none font-semibold">
+                        class="absolute font-mincho tracking-widest text-xl text-gray-900 flex select-none font-semibold z-10">
                         <!-- Letters placed absolutely/spread by JS -->
                     </div>
 
                     <!-- Recipient Address -->
                     <div id="preview-recipient-address"
-                        class="absolute font-mincho leading-relaxed text-sm text-gray-900 flex flex-row-reverse items-start select-none py-1 h-[100mm]">
+                        class="absolute font-mincho leading-relaxed text-sm text-gray-900 flex flex-row-reverse items-start select-none py-1 h-[100mm] z-10">
                         <div id="preview-address1" class="tate-gaki recipient-addr-1"></div>
                         <div id="preview-address2" class="tate-gaki recipient-addr-2 self-end text-xs opacity-90"></div>
                     </div>
 
                     <!-- Recipient Name & Joint Names -->
                     <div id="preview-recipient-names"
-                        class="absolute font-mincho text-xl text-gray-900 flex select-none justify-center">
+                        class="absolute font-mincho text-xl text-gray-900 flex select-none justify-center z-10">
                         <!-- Multi-recipient container for tate-gaki alignment -->
                         <div id="preview-recipient-container" class="flex flex-row-reverse gap-3.5 items-start">
                             <!-- Populated by JS -->
@@ -432,7 +455,7 @@
                     </div>
 
                     <!-- Sender Area (Optional) -->
-                    <div id="preview-sender-container" class="absolute font-mincho text-gray-800 select-none">
+                    <div id="preview-sender-container" class="absolute font-mincho text-gray-800 select-none z-10">
                         <!-- Sender Zip Code -->
                         <div id="preview-sender-zip"
                             class="font-mincho tracking-widest font-semibold flex mb-1 text-[9px]">
@@ -1911,6 +1934,176 @@
         </div>
     </div>
 
+    <!-- Front-Side Illustration Editor Modal -->
+    <div id="front-illust-modal"
+        class="no-print fixed inset-0 z-[75] flex items-center justify-center bg-black/85 backdrop-blur-md opacity-0 pointer-events-none transition-opacity duration-300">
+        <div
+            class="modal-inner bg-gray-900 border border-gray-700 rounded-2xl overflow-hidden w-[860px] max-w-[96vw] max-h-[92vh] shadow-2xl flex flex-col transform scale-95 transition-transform duration-300">
+            <!-- Modal Header -->
+            <div
+                class="px-6 py-4 border-b border-gray-800 flex justify-between items-center bg-gradient-to-r from-gray-900 via-gray-850 to-gray-800">
+                <div class="flex items-center gap-2.5">
+                    <i data-lucide="image-plus" class="w-5 h-5 text-miyabi"></i>
+                    <h3 class="text-base font-bold text-white">表面イラスト編集</h3>
+                    <span
+                        class="text-[11px] px-2 py-0.5 rounded-full bg-amber-950/80 text-miyabi border border-amber-800/60">
+                        全宛先共通・最背面配置
+                    </span>
+                </div>
+                <button type="button" id="btn-front-illust-close"
+                    class="text-gray-400 hover:text-white transition-all active:scale-90 cursor-pointer">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- Modal Body -->
+            <div class="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden bg-kurogane">
+                <!-- Left: Interactive Postcard Canvas -->
+                <div class="flex-1 min-h-0 p-3 flex flex-col items-center justify-start overflow-y-auto bg-gray-950/50 border-b md:border-b-0 md:border-r border-gray-800">
+                    <div class="w-[325px] flex items-center justify-between mb-2 text-xs text-gray-400 shrink-0">
+                        <label class="inline-flex items-center gap-1.5 cursor-pointer select-none hover:text-gray-200">
+                            <input type="checkbox" id="chk-front-illust-text-guide" checked
+                                class="accent-miyabi w-3.5 h-3.5 rounded cursor-pointer">
+                            <span>宛名ガイド表示</span>
+                        </label>
+                        <span class="text-[11px] text-gray-500">ドラッグ移動・拡大縮小・回転可</span>
+                    </div>
+
+                    <!-- 100mm x 148mm at 3.25px/mm = 325px x 481px -->
+                    <div id="front-illust-stage"
+                        class="relative w-[325px] h-[481px] bg-washi shadow-2xl rounded border border-amber-900/30 overflow-hidden select-none shrink-0">
+                        <img src="/assets/postcard_template.jpg" alt="はがきテンプレート"
+                            class="absolute inset-0 w-full h-full object-fill pointer-events-none" style="z-index: 0;" />
+                        <div class="absolute inset-0" style="z-index: 5;">
+                            <canvas id="front-illust-canvas" width="325" height="481"></canvas>
+                        </div>
+                        <!-- Live mirror of recipient/sender text on top (non-interactive) -->
+                        <div id="front-illust-text-guide"
+                            class="absolute inset-0 pointer-events-none overflow-hidden" style="z-index: 10;"></div>
+                    </div>
+                </div>
+
+                <!-- Right: Controls & Illustration List -->
+                <div class="w-full md:w-80 shrink-0 min-h-0 p-4 flex flex-col gap-3.5 overflow-y-auto bg-kurogane">
+                    <div>
+                        <input type="file" id="front-illust-file-input" accept="image/*" multiple class="hidden" />
+                        <button type="button" id="btn-front-illust-add"
+                            class="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-amber-500 to-miyabi hover:from-miyabi hover:to-amber-500 text-gray-950 font-bold rounded-xl transition-all text-xs shadow-lg shadow-amber-950/30 active:scale-95 cursor-pointer">
+                            <i data-lucide="upload" class="w-4 h-4"></i>
+                            <span>イラストを追加（複数選択可）</span>
+                        </button>
+                        <p class="mt-1.5 text-[11px] text-gray-500 leading-relaxed">
+                            PNG（透過画像）・JPG・WebP・GIF・SVG に対応しています。
+                        </p>
+                    </div>
+
+                    <!-- Selected Illustration Properties -->
+                    <div id="front-illust-prop-panel"
+                        class="hidden p-3.5 rounded-xl bg-gray-900/90 border border-gray-800 space-y-3">
+                        <div class="flex items-center justify-between gap-2 border-b border-gray-800 pb-2">
+                            <span id="front-illust-selected-name"
+                                class="text-xs font-bold text-miyabi truncate">選択中のイラスト</span>
+                            <button type="button" id="btn-front-illust-delete-selected"
+                                class="text-[11px] px-2 py-0.5 rounded bg-red-950/70 hover:bg-red-900/80 text-red-300 border border-red-800/60 transition-colors cursor-pointer shrink-0">
+                                削除
+                            </button>
+                        </div>
+
+                        <!-- Opacity -->
+                        <div class="space-y-1">
+                            <div class="flex justify-between text-[11px] text-gray-400">
+                                <span>不透明度</span>
+                                <span id="front-illust-opacity-val" class="font-mono text-gray-200">100%</span>
+                            </div>
+                            <input type="range" id="front-illust-opacity" min="10" max="100" value="100"
+                                class="w-full accent-miyabi cursor-pointer">
+                        </div>
+
+                        <!-- Rotation -->
+                        <div class="space-y-1">
+                            <div class="flex justify-between items-center text-[11px] text-gray-400">
+                                <span>回転角度</span>
+                                <div class="flex items-center gap-2">
+                                    <span id="front-illust-angle-val" class="font-mono text-gray-200">0°</span>
+                                    <button type="button" id="btn-front-illust-angle-reset"
+                                        class="text-[10px] px-1.5 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-gray-300 border border-gray-700 cursor-pointer">
+                                        0°
+                                    </button>
+                                </div>
+                            </div>
+                            <input type="range" id="front-illust-angle" min="-180" max="180" value="0"
+                                class="w-full accent-miyabi cursor-pointer">
+                        </div>
+
+                        <!-- Flip -->
+                        <div class="space-y-1">
+                            <div class="text-[11px] text-gray-400">反転</div>
+                            <div class="grid grid-cols-2 gap-2">
+                                <button type="button" id="btn-front-illust-flip-x"
+                                    class="flex items-center justify-center gap-1 px-2 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-200 rounded-lg text-[11px] border border-gray-700 transition-colors cursor-pointer">
+                                    <i data-lucide="flip-horizontal-2" class="w-3.5 h-3.5"></i> 左右反転
+                                </button>
+                                <button type="button" id="btn-front-illust-flip-y"
+                                    class="flex items-center justify-center gap-1 px-2 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-200 rounded-lg text-[11px] border border-gray-700 transition-colors cursor-pointer">
+                                    <i data-lucide="flip-vertical-2" class="w-3.5 h-3.5"></i> 上下反転
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Layer order among illustrations -->
+                        <div class="space-y-1">
+                            <div class="text-[11px] text-gray-400">イラスト同士の重なり順</div>
+                            <div class="grid grid-cols-2 gap-2">
+                                <button type="button" id="btn-front-illust-bring-forward"
+                                    class="flex items-center justify-center gap-1 px-2 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-200 rounded-lg text-[11px] border border-gray-700 cursor-pointer">
+                                    <i data-lucide="arrow-up" class="w-3.5 h-3.5"></i> 前面へ
+                                </button>
+                                <button type="button" id="btn-front-illust-send-backward"
+                                    class="flex items-center justify-center gap-1 px-2 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-200 rounded-lg text-[11px] border border-gray-700 cursor-pointer">
+                                    <i data-lucide="arrow-down" class="w-3.5 h-3.5"></i> 背面へ
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Registered Illustrations List -->
+                    <div class="flex-1 flex flex-col min-h-0">
+                        <div class="flex items-center justify-between mb-2">
+                            <span class="text-xs font-bold text-gray-400">
+                                配置済みイラスト (<span id="front-illust-list-count" class="font-mono text-gray-200">0</span>)
+                            </span>
+                            <button type="button" id="btn-front-illust-clear-all"
+                                class="hidden text-[11px] text-red-400 hover:text-red-300 underline cursor-pointer">
+                                すべて削除
+                            </button>
+                        </div>
+                        <div id="front-illust-list"
+                            class="space-y-2 overflow-y-auto max-h-[260px] pr-1">
+                            <!-- Populated by front_illustrations.js -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Modal Footer -->
+            <div class="px-6 py-3.5 border-t border-gray-800 flex flex-wrap justify-between items-center gap-3 bg-gray-900/60">
+                <div class="text-[11px] text-gray-400">
+                    ※追加したイラストは全宛先共通で、郵便番号・住所・宛名・差出人より最背面に配置されます。
+                </div>
+                <div class="flex items-center gap-2.5">
+                    <button type="button" id="btn-front-illust-cancel"
+                        class="px-4 py-2 bg-gray-800 hover:bg-gray-700 text-gray-300 font-semibold rounded-xl transition-all text-xs border border-gray-700 active:scale-95 cursor-pointer">
+                        キャンセル
+                    </button>
+                    <button type="button" id="btn-front-illust-save"
+                        class="flex items-center gap-1.5 px-5 py-2 bg-gradient-to-r from-amber-500 to-miyabi hover:from-miyabi hover:to-amber-500 text-gray-950 font-bold rounded-xl transition-all text-xs shadow-lg shadow-amber-950/30 active:scale-95 cursor-pointer">
+                        <i data-lucide="check" class="w-4 h-4"></i> 保存して反映
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Backside Print Container (Hidden on screen, visible only when printing backside) -->
     <div id="print-backside-container" aria-hidden="true"></div>
 
@@ -1918,6 +2111,7 @@
     <script src="/static/vendor/tabulator.min.js"></script>
     <script src="/static/vendor/fabric.min.js"></script>
     <script src="/static/app.js"></script>
+    <script src="/static/front_illustrations.js"></script>
     <script src="/static/backside.js"></script>
 
 </body>

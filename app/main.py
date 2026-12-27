@@ -14,7 +14,10 @@ import markdown
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app.excel_manager import load_contacts, save_contacts, get_default_year, get_current_file, set_current_file, rebuild_history, save_annual_history
-from app.config import load_settings, save_settings, AppSettings, add_recent_file, get_recent_files
+from app.config import (
+    load_settings, save_settings, AppSettings, FrontIllustration,
+    FRONT_ILLUSTRATIONS_DIR, add_recent_file, get_recent_files,
+)
 
 _startup_settings = load_settings()
 if _startup_settings.last_opened_file and os.path.exists(_startup_settings.last_opened_file):
@@ -316,17 +319,148 @@ def api_get_settings():
 
 @app.post("/api/settings")
 def api_save_settings(settings: AppSettings):
-    # フロントエンドから送られてくるファイル履歴系は古い状態の場合があるため、
+    # フロントエンドから送られてくるファイル履歴系や表面イラスト設定は
     # サーバー側で保持している最新の値を引き継ぐ
     current_settings = load_settings()
     settings.last_opened_file = current_settings.last_opened_file
     settings.recent_files = current_settings.recent_files
     settings.recent_backside_files = current_settings.recent_backside_files
+    settings.print_front_illustrations = current_settings.print_front_illustrations
+    settings.front_illustrations = current_settings.front_illustrations
 
     success = save_settings(settings)
     if not success:
         raise HTTPException(status_code=500, detail="Failed to save settings")
     return {"message": "Success"}
+
+
+# =============================================================================
+# 表面（宛名面）共通イラスト管理 API
+# =============================================================================
+
+class FrontIllustrationUploadRequest(BaseModel):
+    name: str = ""
+    data_url: str
+
+class FrontIllustrationsSaveRequest(BaseModel):
+    print_front_illustrations: bool = True
+    items: list[FrontIllustration] = []
+
+class FrontIllustrationsToggleRequest(BaseModel):
+    enabled: bool
+
+_ALLOWED_ILLUST_MIMES = {
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/jpg": ".jpg",
+    "image/gif": ".gif",
+    "image/webp": ".webp",
+    "image/svg+xml": ".svg",
+    "image/bmp": ".bmp",
+}
+
+@app.post("/api/front-illustrations/upload")
+def api_upload_front_illustration(req: FrontIllustrationUploadRequest):
+    """Data URL形式の画像を受け取り、表面イラスト用フォルダに保存してメタデータを返す"""
+    import base64
+    import uuid
+
+    data_url = (req.data_url or "").strip()
+    if not data_url.startswith("data:") or "," not in data_url:
+        raise HTTPException(status_code=400, detail="画像データの形式が不正です。")
+
+    header, b64_data = data_url.split(",", 1)
+    mime = header[5:].split(";")[0].strip().lower()
+    ext = _ALLOWED_ILLUST_MIMES.get(mime)
+    if not ext:
+        raise HTTPException(status_code=400, detail=f"未対応の画像形式です: {mime}")
+
+    try:
+        raw_bytes = base64.b64decode(b64_data)
+    except Exception:
+        raise HTTPException(status_code=400, detail="画像データのデコードに失敗しました。")
+
+    if len(raw_bytes) > 20 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="画像サイズが大きすぎます（上限20MB）。")
+
+    os.makedirs(FRONT_ILLUSTRATIONS_DIR, exist_ok=True)
+    illust_id = uuid.uuid4().hex[:12]
+    filename = f"{illust_id}{ext}"
+    filepath = os.path.join(FRONT_ILLUSTRATIONS_DIR, filename)
+
+    try:
+        with open(filepath, "wb") as f:
+            f.write(raw_bytes)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"画像の保存に失敗しました: {e}")
+
+    return {
+        "id": illust_id,
+        "name": (req.name or filename).strip(),
+        "filename": filename,
+        "url": f"/api/front-illustrations/image/{filename}",
+    }
+
+@app.get("/api/front-illustrations/image/{filename}")
+def api_get_front_illustration_image(filename: str):
+    """保存された表面イラスト画像を返す"""
+    safe_name = os.path.basename(filename)
+    if not safe_name or safe_name != filename:
+        raise HTTPException(status_code=400, detail="不正なファイル名です。")
+    filepath = os.path.join(FRONT_ILLUSTRATIONS_DIR, safe_name)
+    if not os.path.isfile(filepath):
+        raise HTTPException(status_code=404, detail="イラスト画像が見つかりません。")
+    return FileResponse(filepath)
+
+@app.put("/api/front-illustrations")
+def api_save_front_illustrations(req: FrontIllustrationsSaveRequest):
+    """表面イラストの配置一覧と印刷ON/OFF設定を保存し、未使用画像を整理する"""
+    settings = load_settings()
+    settings.print_front_illustrations = bool(req.print_front_illustrations)
+
+    # 実在するファイルのみ保持（パストラバーサル防止）
+    valid_items: list[FrontIllustration] = []
+    used_filenames: set[str] = set()
+    for item in req.items:
+        safe_name = os.path.basename(item.filename)
+        if not safe_name or safe_name != item.filename:
+            continue
+        if os.path.isfile(os.path.join(FRONT_ILLUSTRATIONS_DIR, safe_name)):
+            valid_items.append(item)
+            used_filenames.add(safe_name)
+
+    settings.front_illustrations = valid_items
+    if not save_settings(settings):
+        raise HTTPException(status_code=500, detail="イラスト設定の保存に失敗しました。")
+
+    # 未使用の画像ファイルをクリーンアップ
+    try:
+        if os.path.isdir(FRONT_ILLUSTRATIONS_DIR):
+            for fname in os.listdir(FRONT_ILLUSTRATIONS_DIR):
+                if fname not in used_filenames:
+                    fpath = os.path.join(FRONT_ILLUSTRATIONS_DIR, fname)
+                    if os.path.isfile(fpath):
+                        try:
+                            os.remove(fpath)
+                        except OSError:
+                            pass
+    except Exception as e:
+        print(f"Cleanup front illustrations warning: {e}")
+
+    return {
+        "message": "Success",
+        "print_front_illustrations": settings.print_front_illustrations,
+        "front_illustrations": [item.model_dump() for item in settings.front_illustrations],
+    }
+
+@app.post("/api/front-illustrations/toggle")
+def api_toggle_front_illustrations(req: FrontIllustrationsToggleRequest):
+    """表面イラストの印刷ON/OFFのみを即時保存する"""
+    settings = load_settings()
+    settings.print_front_illustrations = bool(req.enabled)
+    if not save_settings(settings):
+        raise HTTPException(status_code=500, detail="設定の保存に失敗しました。")
+    return {"message": "Success", "print_front_illustrations": settings.print_front_illustrations}
 
 @app.get("/api/file-path")
 def api_get_file_path():

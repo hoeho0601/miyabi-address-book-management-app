@@ -6,6 +6,8 @@ APP_NAME = "MiyabiAddressBookApp"
 APPDATA_DIR = os.getenv('APPDATA', os.path.expanduser("~"))
 CONFIG_DIR = os.path.join(APPDATA_DIR, f"{APP_NAME}_Data")
 os.makedirs(CONFIG_DIR, exist_ok=True)
+FRONT_ILLUSTRATIONS_DIR = os.path.join(CONFIG_DIR, "front_illustrations")
+os.makedirs(FRONT_ILLUSTRATIONS_DIR, exist_ok=True)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ASSETS_DIR = os.path.join(BASE_DIR, "assets")
@@ -37,6 +39,19 @@ class PageOffset(BaseModel):
     top: float = Field(default=0.0, description="上方向のズレ補正 (mm)")
     left: float = Field(default=0.0, description="左方向のズレ補正 (mm)")
 
+class FrontIllustration(BaseModel):
+    id: str = Field(description="イラスト固有ID")
+    name: str = Field(default="", description="元のファイル名")
+    filename: str = Field(description="保存された画像ファイル名")
+    left: float = Field(default=10.0, description="左からの位置 (mm)")
+    top: float = Field(default=10.0, description="上からの位置 (mm)")
+    width: float = Field(default=30.0, description="幅 (mm)")
+    height: float = Field(default=30.0, description="高さ (mm)")
+    angle: float = Field(default=0.0, description="回転角度 (度)")
+    opacity: float = Field(default=1.0, description="不透明度 (0.0〜1.0)")
+    flip_x: bool = Field(default=False, description="左右反転")
+    flip_y: bool = Field(default=False, description="上下反転")
+
 class AppSettings(BaseModel):
     last_opened_file: str = Field(default="", description="前回開いたExcelファイルのパス")
     recent_files: list[str] = Field(default_factory=list, description="過去に開いた住所録Excelファイルのパス履歴（新しい順）")
@@ -47,6 +62,8 @@ class AppSettings(BaseModel):
     page_offset: PageOffset = Field(default_factory=PageOffset)
     postcard_font: str = Field(default="", description="はがき宛名面のフォント名（空=デフォルトフォントスタック）")
     postcard_font_weight: int = Field(default=500, description="はがき宛名面のフォントの太さ（400/500/700/900）")
+    print_front_illustrations: bool = Field(default=True, description="表面のイラストを印刷・表示するかどうか")
+    front_illustrations: list[FrontIllustration] = Field(default_factory=list, description="表面（宛名面）の共通イラスト一覧")
 
 MAX_RECENT_FILES_STORED = 10
 MAX_RECENT_FILES_DISPLAY = 3
