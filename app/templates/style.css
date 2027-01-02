@@ -148,6 +148,19 @@
     box-shadow: inset 0 0 0 1px rgba(204, 164, 59, 0.55) !important;
 }
 
+/* 住所録グリッド: 郵便番号バリデーションエラーの背景ハイライト */
+#contacts-table .tabulator-cell.zip-cell-invalid {
+    background-color: rgba(220, 38, 38, 0.32) !important;
+    box-shadow: inset 0 0 0 1px rgba(248, 113, 113, 0.85) !important;
+    color: #fecaca !important;
+}
+
+#contacts-table .tabulator-row.tabulator-selected .tabulator-cell.zip-cell-invalid {
+    background-color: rgba(185, 28, 28, 0.88) !important;
+    box-shadow: inset 0 0 0 1.5px #fca5a5 !important;
+    color: #ffffff !important;
+}
+
 /* 入力インプットのスタイル */
 .tabulator-cell input {
     background-color: #0d0e12 !important;

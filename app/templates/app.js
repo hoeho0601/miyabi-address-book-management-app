@@ -881,9 +881,30 @@ function isTrueValue(v) {
 }
 
 // Convert "123-4567" or "1234567" to array of 7 digits
+// 郵便番号の全角文字（数字・ハイフン/長音・全角英数記号・全角空白）を半角へ正規化
+function normalizeZipCodeInput(zipStr) {
+    if (zipStr == null) return "";
+    let s = strVal(zipStr);
+    // 全角ハイフン・長音・ダッシュ類を半角ハイフンへ
+    s = s.replace(/[－ー―‐−﹣ｰ–—]/g, "-");
+    // 全角英数字・記号（！〜～）を半角へ
+    s = s.replace(/[！-～]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0));
+    // 全角空白を半角空白へ変換し前後空白を除去
+    s = s.replace(/\u3000/g, " ").trim();
+    return s;
+}
+
+// 郵便番号として許可される文字（空文字、または全角/半角の数字とハイフン/長音のみ）か判定
+function isValidZipCodeChars(zipStr) {
+    const raw = strVal(zipStr).trim();
+    if (!raw) return true;
+    const normalized = normalizeZipCodeInput(raw);
+    return /^[0-9-]+$/.test(normalized);
+}
+
 function getZipDigits(zipStr) {
     if (!zipStr) return Array(7).fill("");
-    const clean = strVal(zipStr).replace(/[^0-9]/g, "");
+    const clean = normalizeZipCodeInput(zipStr).replace(/[^0-9]/g, "");
     const digits = clean.split("");
     while (digits.length < 7) digits.push("");
     return digits.slice(0, 7);
@@ -1640,7 +1661,25 @@ function renderTable() {
             },
             { title: "連名", field: "co_recipient", width: 80, editor: "input" },
             { title: "敬称", field: "honorific", width: 60, editor: "input" },
-            { title: "郵便番号", field: "zip_code", width: 100, editor: "input" },
+            {
+                title: "郵便番号",
+                field: "zip_code",
+                width: 100,
+                editor: "input",
+                formatter: function(cell) {
+                    const el = cell.getElement();
+                    const raw = strVal(cell.getValue());
+                    const invalid = !isValidZipCodeChars(raw);
+                    if (el) {
+                        el.classList.toggle("zip-cell-invalid", invalid);
+                        el.title = invalid ? "郵便番号は数字とハイフン（-）のみ入力してください" : "";
+                    }
+                    return raw
+                        .replace(/&/g, "&amp;")
+                        .replace(/</g, "&lt;")
+                        .replace(/>/g, "&gt;");
+                }
+            },
             { title: "住所1", field: "address1", width: 200, editor: "input" },
             { title: "住所2", field: "address2", width: 120, editor: "input" },
             { 
@@ -1743,33 +1782,38 @@ function renderTable() {
             data.kana = joinNameOrKana(data.last_name_kana, data.first_name_kana);
         }
 
-        // 郵便番号が編集され、かつ住所1が空の場合に自動補完
-        if (field === "zip_code" && (!data.address1 || data.address1.trim() === "")) {
-            let zipStr = String(cell.getValue() || "");
-            // 全角数字を半角に変換
-            zipStr = zipStr.replace(/[０-９]/g, m => String.fromCharCode(m.charCodeAt(0) - 0xFEE0));
-            const rawZip = zipStr.replace(/[^0-9]/g, "");
+        // 郵便番号が編集された場合：全角→半角正規化＆住所1が空の場合に自動補完
+        if (field === "zip_code") {
+            const rawVal = strVal(cell.getValue());
+            const normalizedVal = normalizeZipCodeInput(rawVal);
+            if (normalizedVal !== rawVal) {
+                cell.setValue(normalizedVal);
+            }
 
-            if (rawZip.length === 7 && navigator.onLine !== false) {
-                // 非同期処理をTabulatorのコールバック外で実行する
-                setTimeout(async () => {
-                    try {
-                        const results = await fetchZipcloud(rawZip);
-                        if (results && results.length > 0) {
-                            const bestResult = results[0];
-                            const addr3 = (bestResult.address3 && bestResult.address3 !== "以下に掲載がない場合") ? bestResult.address3 : "";
-                            const recommendedAddr = bestResult.address1 + bestResult.address2 + addr3;
-                            if (recommendedAddr) {
-                                const addr1Cell = row.getCell("address1");
-                                if (addr1Cell) {
-                                    addr1Cell.setValue(recommendedAddr);
+            if (isValidZipCodeChars(normalizedVal) && (!data.address1 || data.address1.trim() === "")) {
+                const rawZip = normalizedVal.replace(/[^0-9]/g, "");
+
+                if (rawZip.length === 7 && navigator.onLine !== false) {
+                    // 非同期処理をTabulatorのコールバック外で実行する
+                    setTimeout(async () => {
+                        try {
+                            const results = await fetchZipcloud(rawZip);
+                            if (results && results.length > 0) {
+                                const bestResult = results[0];
+                                const addr3 = (bestResult.address3 && bestResult.address3 !== "以下に掲載がない場合") ? bestResult.address3 : "";
+                                const recommendedAddr = bestResult.address1 + bestResult.address2 + addr3;
+                                if (recommendedAddr) {
+                                    const addr1Cell = row.getCell("address1");
+                                    if (addr1Cell) {
+                                        addr1Cell.setValue(recommendedAddr);
+                                    }
                                 }
                             }
+                        } catch (e) {
+                            console.error("郵便番号→住所 自動補完エラー:", e);
                         }
-                    } catch (e) {
-                        console.error("郵便番号→住所 自動補完エラー:", e);
-                    }
-                }, 0);
+                    }, 0);
+                }
             }
         }
 
