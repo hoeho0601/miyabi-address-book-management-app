@@ -327,11 +327,33 @@ def api_save_settings(settings: AppSettings):
     settings.recent_backside_files = current_settings.recent_backside_files
     settings.print_front_illustrations = current_settings.print_front_illustrations
     settings.front_illustrations = current_settings.front_illustrations
+    settings.grid_columns_locked = current_settings.grid_columns_locked
+    settings.grid_column_order = current_settings.grid_column_order
 
     success = save_settings(settings)
     if not success:
         raise HTTPException(status_code=500, detail="Failed to save settings")
     return {"message": "Success"}
+
+class GridLayoutSaveRequest(BaseModel):
+    grid_columns_locked: bool | None = None
+    grid_column_order: list[str] | None = None
+
+@app.post("/api/grid-layout")
+def api_save_grid_layout(req: GridLayoutSaveRequest):
+    """住所録グリッドの列固定フラグ・列順序を保存する"""
+    settings = load_settings()
+    if req.grid_columns_locked is not None:
+        settings.grid_columns_locked = bool(req.grid_columns_locked)
+    if req.grid_column_order is not None:
+        settings.grid_column_order = [str(f) for f in req.grid_column_order if f]
+    if not save_settings(settings):
+        raise HTTPException(status_code=500, detail="グリッド列設定の保存に失敗しました。")
+    return {
+        "message": "Success",
+        "grid_columns_locked": settings.grid_columns_locked,
+        "grid_column_order": settings.grid_column_order,
+    }
 
 
 # =============================================================================

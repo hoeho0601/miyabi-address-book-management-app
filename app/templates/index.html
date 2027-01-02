@@ -167,6 +167,13 @@
                     title="ツールバーを折りたたむ">
                     <i id="icon-toggle-main-toolbar" data-lucide="chevron-up" class="w-4 h-4 transition-transform duration-200"></i>
                 </button>
+                <label
+                    class="inline-flex items-center gap-1.5 px-2 h-[26px] rounded bg-gray-900/60 hover:bg-gray-800 text-[11px] text-gray-300 hover:text-white border border-gray-800 hover:border-gray-700 transition-all cursor-pointer select-none whitespace-nowrap"
+                    title="チェックを外すと、氏名（氏・名）以外の列ヘッダーをドラッグ＆ドロップで並び替えできます">
+                    <input type="checkbox" id="chk-lock-grid-columns" checked
+                        class="accent-miyabi w-3.5 h-3.5 rounded cursor-pointer">
+                    <span class="font-medium tracking-wider">列を固定</span>
+                </label>
                 <button type="button" id="btn-toggle-preview"
                     class="ml-auto flex items-center gap-1.5 px-2.5 h-[26px] rounded bg-gray-900/80 hover:bg-gray-800 text-gray-300 hover:text-white border border-gray-800 hover:border-gray-700 text-[11px] font-medium transition-all cursor-pointer focus:outline-none shadow-sm"
                     title="はがきプレビューの表示切替">

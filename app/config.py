@@ -64,6 +64,8 @@ class AppSettings(BaseModel):
     postcard_font_weight: int = Field(default=500, description="はがき宛名面のフォントの太さ（400/500/700/900）")
     print_front_illustrations: bool = Field(default=True, description="表面のイラストを印刷・表示するかどうか")
     front_illustrations: list[FrontIllustration] = Field(default_factory=list, description="表面（宛名面）の共通イラスト一覧")
+    grid_columns_locked: bool = Field(default=True, description="住所録グリッドの列順を固定するかどうか")
+    grid_column_order: list[str] = Field(default_factory=list, description="住所録グリッドの列順序（氏名以外のフィールド名一覧）")
 
 MAX_RECENT_FILES_STORED = 10
 MAX_RECENT_FILES_DISPLAY = 3

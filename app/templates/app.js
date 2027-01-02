@@ -1520,6 +1520,9 @@ function applySettingsToPreviewStyles() {
         window.FrontIllustrations.renderPreview();
     }
 
+    // Grid column lock checkbox sync
+    syncGridColumnLockUI();
+
     // Redraw the digits inside the zip containers to match spacing
     const selectedRow = state.table ? state.table.getSelectedRows()[0] : null;
     if (selectedRow) {
@@ -1623,26 +1626,91 @@ function applyFilters() {
     updateStats();
 }
 
+const GRID_FROZEN_FIELDS = new Set(["last_name", "first_name"]);
+
+function isGridColumnsLocked() {
+    if (state.settings && typeof state.settings.grid_columns_locked === "boolean") {
+        return state.settings.grid_columns_locked;
+    }
+    const chk = document.getElementById("chk-lock-grid-columns");
+    return chk ? chk.checked : true;
+}
+
+function syncGridColumnLockUI() {
+    const locked = isGridColumnsLocked();
+    const chk = document.getElementById("chk-lock-grid-columns");
+    if (chk) {
+        chk.checked = locked;
+    }
+    const tableEl = document.getElementById("contacts-table");
+    if (tableEl) {
+        tableEl.classList.toggle("columns-movable", !locked);
+    }
+}
+
+function applySavedGridColumnOrder(movableCols) {
+    const savedOrder = state.settings && Array.isArray(state.settings.grid_column_order)
+        ? state.settings.grid_column_order
+        : [];
+    if (savedOrder.length === 0) return movableCols;
+
+    const colMap = new Map();
+    movableCols.forEach(col => {
+        if (col.field) colMap.set(col.field, col);
+    });
+
+    const ordered = [];
+    const used = new Set();
+    savedOrder.forEach(field => {
+        if (colMap.has(field) && !used.has(field)) {
+            ordered.push(colMap.get(field));
+            used.add(field);
+        }
+    });
+    movableCols.forEach(col => {
+        if (!col.field || !used.has(col.field)) {
+            ordered.push(col);
+        }
+    });
+    return ordered;
+}
+
+async function saveGridLayoutToServer(payload) {
+    try {
+        const res = await fetch("/api/grid-layout", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        });
+        if (res.ok) {
+            const data = await res.json();
+            if (state.settings) {
+                state.settings.grid_columns_locked = data.grid_columns_locked;
+                state.settings.grid_column_order = data.grid_column_order;
+            }
+        }
+    } catch (e) {
+        console.error("Failed to save grid layout:", e);
+    }
+}
+
 // Render Tabulator Table
-function renderTable() {
+function renderTable(options = {}) {
     // Destroy previous table if it exists
     if (state.table) {
         state.table.destroy();
     }
 
-    state.table = new Tabulator("#contacts-table", {
-        data: state.contacts,
-        layout: "fitDataStretch",
-        height: "100%",
-        reactiveData: false,
-        selectableRows: 1, // Only select one row at a time
-        initialSort: [
-            { column: "last_name_kana", dir: "asc" }
-        ],
-        columns: [
-            { formatter: "rownum", width: 40, hozAlign: "center", headerSort: false, frozen: true },
-            { title: "氏", field: "last_name", width: 85, editor: furiganaCaptureEditor, frozen: true },
-            { title: "名", field: "first_name", width: 85, editor: furiganaCaptureEditor, frozen: true },
+    const locked = isGridColumnsLocked();
+    syncGridColumnLockUI();
+
+    const fixedColumns = [
+        { formatter: "rownum", width: 40, hozAlign: "center", headerSort: false, frozen: true },
+        { title: "氏", field: "last_name", width: 85, editor: furiganaCaptureEditor, frozen: true },
+        { title: "名", field: "first_name", width: 85, editor: furiganaCaptureEditor, frozen: true }
+    ];
+
+    const movableColumns = [
             { 
                 title: "フリガナ（氏）", 
                 field: "last_name_kana", 
@@ -1728,7 +1796,35 @@ function renderTable() {
             },
             { title: "電話番号", field: "phone", width: 110, editor: "input" },
             { title: "備考", field: "notes", width: 150, editor: "input" }
+    ];
+
+    const initialSort = (Array.isArray(options.initialSort) && options.initialSort.length > 0)
+        ? options.initialSort
+        : [{ column: "last_name_kana", dir: "asc" }];
+
+    state.table = new Tabulator("#contacts-table", {
+        data: state.contacts,
+        layout: "fitDataStretch",
+        height: "100%",
+        reactiveData: false,
+        selectableRows: 1, // Only select one row at a time
+        movableColumns: !locked,
+        initialSort: initialSort,
+        columns: [
+            ...fixedColumns,
+            ...applySavedGridColumnOrder(movableColumns)
         ]
+    });
+
+    // 列ドラッグ＆ドロップによる並び替え完了時に順序をconfigへ保存
+    state.table.on("columnMoved", (column, columns) => {
+        const newOrder = columns
+            .map(c => c.getField())
+            .filter(f => f && !GRID_FROZEN_FIELDS.has(f));
+        if (state.settings) {
+            state.settings.grid_column_order = newOrder;
+        }
+        saveGridLayoutToServer({ grid_column_order: newOrder });
     });
 
     // セル編集イベント（Tabulator v5.x では .on() 方式で登録する必要がある）
@@ -2533,6 +2629,43 @@ function setupEventListeners() {
             console.error("Save error:", e);
             alert("通信エラーにより保存に失敗しました。");
         }
+    });
+
+    // Grid Column Lock Checkbox
+    document.getElementById("chk-lock-grid-columns")?.addEventListener("change", (e) => {
+        const locked = Boolean(e.target.checked);
+        if (state.settings) {
+            state.settings.grid_columns_locked = locked;
+        }
+        syncGridColumnLockUI();
+        saveGridLayoutToServer({ grid_columns_locked: locked });
+
+        if (!state.table) return;
+
+        // 現在のデータ・スクロール位置・ソート・選択行を保持してテーブルを再構築
+        state.contacts = state.table.getData();
+        const prevHolder = state.table.rowManager?.element || getContactsTableHolder();
+        const prevScrollTop = prevHolder ? prevHolder.scrollTop : 0;
+        const prevScrollLeft = prevHolder ? prevHolder.scrollLeft : 0;
+        const prevSelectedId = state.selectedContactId;
+        const prevSorters = (state.table.getSorters() || [])
+            .filter(s => s && s.field)
+            .map(s => ({ column: s.field, dir: s.dir }));
+
+        renderTable({ initialSort: prevSorters });
+
+        state.table.on("tableBuilt", () => {
+            applyFilters();
+            if (prevSelectedId) {
+                const targetRow = state.table.getRows().find(r => r.getData().id === prevSelectedId);
+                if (targetRow) targetRow.select();
+            }
+            const nextHolder = state.table.rowManager?.element || getContactsTableHolder();
+            if (nextHolder) {
+                nextHolder.scrollTop = prevScrollTop;
+                nextHolder.scrollLeft = prevScrollLeft;
+            }
+        });
     });
 
     // 3. New Row Button
