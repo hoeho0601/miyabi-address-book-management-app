@@ -1454,7 +1454,7 @@ function applySettingsToPreviewStyles() {
         if (sendAddr) {
             sendAddr.style.position = "absolute";
             sendAddr.style.left = "18mm";
-            sendAddr.style.top = "68mm";
+            sendAddr.style.top = "58mm";
             sendAddr.style.gap = "1.5mm";
         }
 
@@ -2020,10 +2020,68 @@ function clearPreview() {
 
     // Clear sender if printed
     document.getElementById("preview-sender-zip").innerHTML = "";
-    document.getElementById("preview-sender-address1").innerHTML = "";
-    document.getElementById("preview-sender-address2").innerHTML = "";
+    const sendAddrClear = document.getElementById("preview-sender-address");
+    if (sendAddrClear) sendAddrClear.innerHTML = "";
     document.getElementById("preview-sender-name").innerHTML = "";
     document.getElementById("preview-sender-joint-names").innerHTML = "";
+}
+
+// 差出人住所を指定文字数ごとに改行（縦書き列分割）するヘルパー
+function splitSenderAddrLines(formattedText, maxCharsPerCol) {
+    const raw = strVal(formattedText).trim();
+    if (!raw) return [];
+    const result = [];
+    const manualLines = raw.split(/\r?\n/);
+    for (const line of manualLines) {
+        const chars = Array.from(line);
+        if (chars.length === 0) continue;
+        for (let i = 0; i < chars.length; i += maxCharsPerCol) {
+            result.push(chars.slice(i, i + maxCharsPerCol).join(""));
+        }
+    }
+    return result;
+}
+
+// 差出人住所（住所1・住所2）を縦書き列として描画（プレビュー・印刷共通）
+function renderSenderAddressColumns(containerEl, address1, address2) {
+    if (!containerEl) return;
+    containerEl.innerHTML = "";
+
+    const addr1Formatted = formatTategakiText(address1);
+    const addr2Formatted = formatTategakiText(address2);
+
+    // 差出人住所エリア（top: 58mm 〜 郵便番号枠上端 約122mm）に収まるよう
+    // 住所1は12文字ごと、字下げありの住所2は11文字ごとに改行（左隣の列へ折り返し）
+    const addr1Lines = splitSenderAddrLines(addr1Formatted, 12);
+    const addr2Lines = splitSenderAddrLines(addr2Formatted, 11);
+
+    const totalCols = addr1Lines.length + addr2Lines.length;
+    let customFontSize = null;
+    if (totalCols >= 5) {
+        customFontSize = "3.2mm";
+    } else if (totalCols === 4) {
+        customFontSize = "3.6mm";
+    }
+
+    addr1Lines.forEach((lineText) => {
+        const col = document.createElement("div");
+        col.className = "tate-gaki sender-addr";
+        col.textContent = lineText;
+        if (customFontSize) {
+            col.style.setProperty("font-size", customFontSize, "important");
+        }
+        containerEl.appendChild(col);
+    });
+
+    addr2Lines.forEach((lineText) => {
+        const col = document.createElement("div");
+        col.className = "tate-gaki sender-addr sender-addr-2-indent";
+        col.textContent = lineText;
+        if (customFontSize) {
+            col.style.setProperty("font-size", customFontSize, "important");
+        }
+        containerEl.appendChild(col);
+    });
 }
 
 // Render selected contact on the Postcard preview mockup
@@ -2104,7 +2162,7 @@ function updatePreview(contact) {
 
     // Align address positioning relative to postcard
     const addrContainer = document.getElementById("preview-recipient-address");
-    addrContainer.style.top = "27.5mm";
+    addrContainer.style.top = "25mm";
     addrContainer.style.right = "8mm"; // Place on right side of card
     addrContainer.style.height = "100mm";
 
@@ -2211,7 +2269,7 @@ function updatePreview(contact) {
 
     // Name position: center of the postcard
     const namesWrapper = document.getElementById("preview-recipient-names");
-    namesWrapper.style.top = "27.5mm";
+    namesWrapper.style.top = "25mm";
     namesWrapper.style.left = "20mm"; // Wide span to allow centering
     namesWrapper.style.right = "20mm";
     namesWrapper.style.height = "100mm";
@@ -2236,40 +2294,20 @@ function updatePreview(contact) {
 
             let leftOffset = idx * sPitch;
             if (idx >= 3) {
-                leftOffset += 2.0; // small gap for sender zip
+                leftOffset += 1.1; // gap between 3-digit and 4-digit groups for sender zip
             }
             span.style.left = `${leftOffset}mm`;
             sendZipEl.appendChild(span);
         });
 
-        // Address & Name - render address1 and address2 as separate elements for indent support
-        const sAddr1El = document.getElementById("preview-sender-address1");
-        const sAddr2El = document.getElementById("preview-sender-address2");
+        // Address & Name - render address1 and address2 with automatic column wrapping
+        renderSenderAddressColumns(
+            document.getElementById("preview-sender-address"),
+            s.sender.address1,
+            s.sender.address2
+        );
         const sNameEl = document.getElementById("preview-sender-name");
-
         sNameEl.className = "tate-gaki sender-name";
-
-        const addr1Formatted = formatTategakiText(s.sender.address1);
-        const addr2Formatted = formatTategakiText(s.sender.address2);
-        sAddr1El.innerHTML = addr1Formatted;
-        if (s.sender.address2) {
-            sAddr2El.innerHTML = addr2Formatted;
-            sAddr2El.style.display = "";
-        } else {
-            sAddr2El.innerHTML = "";
-            sAddr2El.style.display = "none";
-        }
-
-        // Dynamic sizing for sender address if very long (> 10 characters)
-        const maxSenderAddrLen = Math.max(addr1Formatted.length, addr2Formatted.length);
-        if (maxSenderAddrLen > 10) {
-            const dynamicAddrSize = Math.max(1.8, 4.2 * (10.0 / maxSenderAddrLen));
-            sAddr1El.style.fontSize = `${dynamicAddrSize.toFixed(1)}mm`;
-            sAddr2El.style.fontSize = `${dynamicAddrSize.toFixed(1)}mm`;
-        } else {
-            sAddr1El.style.fontSize = "";
-            sAddr2El.style.fontSize = "";
-        }
 
         // Format sender name and dynamically scale if it would overflow zip code area
         const nameFormatted = formatTategakiText(s.sender.name);
@@ -2484,7 +2522,13 @@ function setupEventListeners() {
 
         try {
             const row = await state.table.addRow(newContact, true); // Add to top
+            state.table.deselectRow();
             row.select(); // Selection will trigger updatePreview via rowSelected event
+            const tableHolder = state.table?.rowManager?.element || getContactsTableHolder();
+            if (tableHolder) {
+                tableHolder.scrollTop = 0;
+            }
+            await state.table.scrollToRow(row, "top", true).catch(() => {});
             updateStats();
         } catch (e) {
             console.error("Add row error:", e);
@@ -4994,6 +5038,22 @@ function setupEventListeners() {
         });
     });
 
+    // Reset Sender Zip to recommended default position
+    document.getElementById("btn-reset-sender-zip")?.addEventListener("click", () => {
+        document.getElementById("range-send-top").value = "123";
+        document.getElementById("range-send-left").value = "5.7";
+        document.getElementById("range-send-font").value = "14";
+        document.getElementById("range-send-pitch").value = "4.0";
+        updateSettingsValueLabels();
+        const tempSettings = getSettingsFromForm();
+        const realSettings = state.settings;
+        state.settings = tempSettings;
+        applySettingsToPreviewStyles();
+        const activeContact = state.contacts.find(c => c.id === state.selectedContactId);
+        if (activeContact) updatePreview(activeContact);
+        state.settings = realSettings;
+    });
+
     // Slider input change handlers for real-time preview updating
     const sliders = [
         "range-rec-top", "range-rec-left", "range-rec-font", "range-rec-pitch",
@@ -5989,7 +6049,7 @@ async function printPostcards() {
         const recAddr = document.createElement("div");
         recAddr.className = "absolute leading-relaxed flex flex-col items-start select-none py-1";
         recAddr.style.zIndex = "10";
-        recAddr.style.top = "27.5mm";
+        recAddr.style.top = "25mm";
         recAddr.style.right = "8mm";
         recAddr.style.height = "100mm";
 
@@ -6038,7 +6098,7 @@ async function printPostcards() {
         const recNames = document.createElement("div");
         recNames.className = "absolute flex select-none justify-center";
         recNames.style.zIndex = "10";
-        recNames.style.top = "27.5mm";
+        recNames.style.top = "25mm";
         recNames.style.left = "20mm";
         recNames.style.right = "20mm";
         recNames.style.height = "100mm";
@@ -6145,31 +6205,10 @@ async function printPostcards() {
             const sAddrContainer = document.createElement("div");
             sAddrContainer.className = "absolute flex flex-row-reverse items-start leading-tight";
             sAddrContainer.style.left = "18mm";
-            sAddrContainer.style.top = "68mm";
+            sAddrContainer.style.top = "58mm";
             sAddrContainer.style.gap = "1.5mm";
 
-            const addr1Formatted = formatTategakiText(s.sender.address1);
-            const addr2Formatted = formatTategakiText(s.sender.address2);
-
-            const sAddr1 = document.createElement("div");
-            sAddr1.className = "tate-gaki sender-addr";
-            sAddr1.innerHTML = addr1Formatted;
-            sAddrContainer.appendChild(sAddr1);
-
-            let sAddr2 = null;
-            if (s.sender.address2) {
-                sAddr2 = document.createElement("div");
-                sAddr2.className = "tate-gaki sender-addr sender-addr-2-indent";
-                sAddr2.innerHTML = addr2Formatted;
-                sAddrContainer.appendChild(sAddr2);
-            }
-
-            const maxSenderAddrLen = Math.max(addr1Formatted.length, addr2Formatted.length);
-            if (maxSenderAddrLen > 10) {
-                const dynamicAddrSize = Math.max(1.8, 4.2 * (10.0 / maxSenderAddrLen));
-                sAddr1.style.fontSize = `${dynamicAddrSize.toFixed(1)}mm !important`;
-                if (sAddr2) sAddr2.style.fontSize = `${dynamicAddrSize.toFixed(1)}mm !important`;
-            }
+            renderSenderAddressColumns(sAddrContainer, s.sender.address1, s.sender.address2);
             senderCont.appendChild(sAddrContainer);
 
             // Sender Name (bottom-aligned above zip code)
@@ -6229,7 +6268,7 @@ async function printPostcards() {
                 span.style.lineHeight = "5.0mm";
                 let leftOffset = idx * sPitch;
                 if (idx >= 3) {
-                    leftOffset += 2.0;
+                    leftOffset += 1.1;
                 }
                 span.style.left = `${leftOffset}mm`;
                 sZip.appendChild(span);

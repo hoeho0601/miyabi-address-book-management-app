@@ -31,9 +31,9 @@ class ZipSettings(BaseModel):
 
 class SenderZipSettings(BaseModel):
     font_size: float = Field(default=14.0, description="フォントサイズ (px)")
-    letter_spacing: float = Field(default=3.7, description="文字間隔/ピッチ (mm)")
-    top: float = Field(default=127.5, description="上からの位置 (mm)")
-    left: float = Field(default=6.6, description="左からの位置 (mm)")
+    letter_spacing: float = Field(default=4.0, description="文字間隔/ピッチ (mm)")
+    top: float = Field(default=123.0, description="上からの位置 (mm)")
+    left: float = Field(default=5.7, description="左からの位置 (mm)")
 
 class PageOffset(BaseModel):
     top: float = Field(default=0.0, description="上方向のズレ補正 (mm)")

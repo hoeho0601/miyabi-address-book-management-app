@@ -1012,23 +1012,29 @@
 
                     <!-- Sender Zip -->
                     <div class="space-y-4 pt-4 border-t border-gray-800/60">
-                        <h4 class="font-bold text-white text-xs border-l-2 border-miyabi pl-2 mb-3">差出人 郵便番号配置</h4>
+                        <div class="flex items-center justify-between mb-3">
+                            <h4 class="font-bold text-white text-xs border-l-2 border-miyabi pl-2">差出人 郵便番号配置</h4>
+                            <button type="button" id="btn-reset-sender-zip"
+                                class="text-[11px] px-2 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-gray-300 border border-gray-700 transition-colors cursor-pointer">
+                                デフォルトに戻す
+                            </button>
+                        </div>
 
                         <div class="grid grid-cols-2 gap-6">
                             <div>
                                 <label class="flex justify-between text-xxs text-gray-400 mb-1">
                                     <span>上位置 (Y座標)</span>
-                                    <span class="font-bold text-white" id="val-send-top">127.5mm</span>
+                                    <span class="font-bold text-white" id="val-send-top">123mm</span>
                                 </label>
-                                <input type="range" id="range-send-top" min="110" max="140" step="0.5" value="127.5"
+                                <input type="range" id="range-send-top" min="110" max="140" step="0.5" value="123"
                                     class="w-full accent-miyabi">
                             </div>
                             <div>
                                 <label class="flex justify-between text-xxs text-gray-400 mb-1">
                                     <span>左位置 (X座標)</span>
-                                    <span class="font-bold text-white" id="val-send-left">6.5mm</span>
+                                    <span class="font-bold text-white" id="val-send-left">5.7mm</span>
                                 </label>
-                                <input type="range" id="range-send-left" min="2" max="25" step="0.5"
+                                <input type="range" id="range-send-left" min="2" max="25" step="0.1" value="5.7"
                                     class="w-full accent-miyabi">
                             </div>
                         </div>
@@ -1039,15 +1045,15 @@
                                     <span>フォントサイズ</span>
                                     <span class="font-bold text-white" id="val-send-font">14px</span>
                                 </label>
-                                <input type="range" id="range-send-font" min="8" max="20" step="1"
+                                <input type="range" id="range-send-font" min="8" max="20" step="1" value="14"
                                     class="w-full accent-miyabi">
                             </div>
                             <div>
                                 <label class="flex justify-between text-xxs text-gray-400 mb-1">
                                     <span>文字間隔/ピッチ</span>
-                                    <span class="font-bold text-white" id="val-send-pitch">3.7mm</span>
+                                    <span class="font-bold text-white" id="val-send-pitch">4.0mm</span>
                                 </label>
-                                <input type="range" id="range-send-pitch" min="2.5" max="6.0" step="0.1"
+                                <input type="range" id="range-send-pitch" min="2.5" max="6.0" step="0.1" value="4.0"
                                     class="w-full accent-miyabi">
                             </div>
                         </div>
